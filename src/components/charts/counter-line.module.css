@@ -1,0 +1,18 @@
+.chart,
+.sparkline {
+  min-inline-size: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart {
+  inline-size: 100%;
+  block-size: 14rem;
+}
+
+.sparkline {
+  inline-size: 5.5rem;
+  block-size: 1.75rem;
+  margin-inline-start: auto;
+}

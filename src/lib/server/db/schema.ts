@@ -4,6 +4,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -119,4 +120,17 @@ export const recentActivityCache = pgTable("recent_activity_cache", {
   observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
 }, (table) => [
   primaryKey({ columns: [table.repositoryId, table.kind] }),
+]);
+
+export const repoDailySnapshots = pgTable("repo_daily_snapshots", {
+  repositoryId: bigint("repository_id", { mode: "bigint" }).notNull()
+    .references(() => repositories.id, { onDelete: "cascade" }),
+  day: date("day").notNull(),
+  observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+  stars: bigint("stars", { mode: "bigint" }).notNull(),
+  forks: bigint("forks", { mode: "bigint" }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.repositoryId, table.day] }),
+  check("repo_daily_snapshots_stars_nonnegative", sql`${table.stars} >= 0`),
+  check("repo_daily_snapshots_forks_nonnegative", sql`${table.forks} >= 0`),
 ]);

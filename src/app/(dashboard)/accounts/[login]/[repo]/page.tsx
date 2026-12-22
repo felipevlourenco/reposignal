@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { parseOverviewQuery } from "@/features/accounts/overview-query";
 import { ActivityPanel, ActivityPanelLoading } from "@/features/repositories/activity-panel";
+import { RepositoryCounterTrends } from "@/features/repositories/counter-trends";
 import { repositoryPath, withRepositoryDates } from "@/features/repositories/navigation";
 import { getPublicRepository } from "@/lib/server/github/repository";
 import { previousRange } from "@/lib/metrics/dates";
@@ -27,6 +28,9 @@ export default async function RepositoryActivity({ params, searchParams }: PageP
         {previous && <> · Previous period {previous.from} to {previous.to}</>}
         <span>Recent activity shows the latest updates across all dates.</span>
       </p>
+      <Suspense fallback={<p role="status">Loading star and fork trends…</p>}>
+        <RepositoryCounterTrends repositoryId={repository.id} range={query.range} />
+      </Suspense>
       <div className={styles.activity}>
         <Suspense fallback={<ActivityPanelLoading title="Recent issues" />}>
           <ActivityPanel repository={repository} kind="issue" />

@@ -13,6 +13,7 @@ describe("overview URL controls", () => {
   it("round-trips the applied filters, sort, dates, comparison, and page", () => {
     const query = {
       ...base,
+      mode: "growth",
       sort: "forks",
       dir: "asc",
       hideForks: true,
@@ -49,6 +50,23 @@ describe("overview URL controls", () => {
 });
 
 describe("repository selection", () => {
+  it("sorts signed growth and places missing history after known values in both directions", () => {
+    const rows = [
+      repository(1, "Unknown", 100n, 0n),
+      repository(2, "Unchanged", 1n, 0n),
+      repository(3, "Decline", 2n, 0n),
+    ];
+    const growth = new Map([
+      [2n, { stars: 0n, forks: 2n }],
+      [3n, { stars: -4n, forks: 1n }],
+    ]);
+    const query = { ...base, mode: "growth", sort: "stars" } as const;
+    expect(selectOverviewRows(rows, { ...query, dir: "desc" }, growth).rows.map(({ id }) => id))
+      .toEqual([2n, 3n, 1n]);
+    expect(selectOverviewRows(rows, { ...query, dir: "asc" }, growth).rows.map(({ id }) => id))
+      .toEqual([3n, 2n, 1n]);
+  });
+
   it("sorts bigint totals in either direction and breaks ties by name and ID", () => {
     const rows = [
       repository(4, "Zebra", 9_007_199_254_740_992n, 0n),

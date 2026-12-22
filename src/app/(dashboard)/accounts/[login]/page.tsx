@@ -6,6 +6,7 @@ import { overviewHref, parseOverviewQuery, selectOverviewRows } from "@/features
 import { OverviewTable } from "@/features/accounts/overview-table";
 import { SavedAccountForm } from "@/features/accounts/saved-account-form";
 import { isAccountSaved } from "@/features/accounts/saved-accounts";
+import { readAccountGrowth, readCounterSnapshots } from "@/features/repositories/counter-snapshots";
 import { readBrowserToken } from "@/lib/server/sessions/browser";
 import styles from "./overview.module.css";
 
@@ -42,12 +43,21 @@ export default async function AccountOverview({ params, searchParams }: PageProp
   }
 
   const { account, repositories, observedAt } = result.catalog;
-  const selection = selectOverviewRows(repositories, query);
+  const growth = query.mode === "growth"
+    ? await readAccountGrowth(account.id, query.range).catch(() => null)
+    : undefined;
+  const selection = selectOverviewRows(repositories, query, growth);
   if (account.login !== login || query.page !== selection.page) {
     redirect(overviewHref(account.login, { ...query, page: selection.page }));
   }
 
-  const saved = await isAccountSaved(await readBrowserToken(), account.id).catch(() => null);
+  const token = await readBrowserToken();
+  const [saved, snapshots] = await Promise.all([
+    isAccountSaved(token, account.id).catch(() => null),
+    query.mode === "growth"
+      ? readCounterSnapshots(selection.rows.map(({ id }) => id), query.range).catch(() => undefined)
+      : undefined,
+  ]);
 
   return (
     <section className={styles.overview} aria-labelledby="account-title">
@@ -89,6 +99,8 @@ export default async function AccountOverview({ params, searchParams }: PageProp
         query={query}
         latestDay={latestDay}
         dateError={dateError}
+        growth={growth}
+        snapshots={snapshots}
       />
     </section>
   );

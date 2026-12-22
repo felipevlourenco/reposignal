@@ -1,8 +1,10 @@
 import Form from "next/form";
 import Link from "next/link";
+import { CounterLine } from "../../components/charts/counter-line";
 import { Button } from "../../components/ui/button";
 import { DateRangeFields } from "../../components/ui/date-range-fields";
 import { datePresets, previousRange, trailingRange } from "../../lib/metrics/dates";
+import { dailyCounterChanges, formatCounterChange, type CounterSnapshot, type RepositoryCounts } from "../../lib/metrics/repository-counts";
 import type { PublicCatalog } from "../../lib/server/github/public";
 import { repositoryPath, withRepositoryDates } from "../repositories/navigation";
 import { accountPath } from "./login";
@@ -22,6 +24,8 @@ export function OverviewTable({
   query,
   latestDay,
   dateError,
+  growth,
+  snapshots,
 }: {
   login: string;
   selection: ReturnType<typeof selectOverviewRows<PublicCatalog["repositories"][number]>>;
@@ -29,6 +33,8 @@ export function OverviewTable({
   query: OverviewQuery;
   latestDay: string;
   dateError: boolean;
+  growth?: Map<bigint, RepositoryCounts> | null;
+  snapshots?: Map<bigint, CounterSnapshot[]>;
 }) {
   const { rows, total, page, pageCount, start } = selection;
   const previous = query.compare ? previousRange(query.range) : null;
@@ -36,9 +42,19 @@ export function OverviewTable({
   return (
     <section aria-labelledby="public-repositories">
       <h2 id="public-repositories">Public repositories</h2>
+      <nav className={styles.options} aria-label="Metric mode">
+        {(["totals", "growth"] as const).map((mode) => (
+          <Link key={mode} href={overviewHref(login, { ...query, mode, page: 1 })}
+            aria-current={query.mode === mode ? "true" : undefined} prefetch={false}
+          >
+            {mode === "totals" ? "Totals" : "Growth"}
+          </Link>
+        ))}
+      </nav>
       <Form action={accountPath(login)} className={styles.controls}
-        key={`${query.range.from}:${query.range.to}:${query.hideForks}:${query.hideArchived}:${query.compare}:${dateError}`}
+        key={`${query.mode}:${query.range.from}:${query.range.to}:${query.hideForks}:${query.hideArchived}:${query.compare}:${dateError}`}
       >
+        {query.mode === "growth" && <input type="hidden" name="mode" value="growth" />}
         <input type="hidden" name="sort" value={query.sort} />
         <input type="hidden" name="dir" value={query.dir} />
         <DateRangeFields range={query.range} latestDay={latestDay} />
@@ -66,7 +82,10 @@ export function OverviewTable({
         <div><Button type="submit" variant="secondary">Apply filters</Button></div>
         {previous && <p>Previous period (UTC) {previous.from} to {previous.to}</p>}
       </Form>
-      <p className={styles.caption}>Stars and forks show the latest totals. Date controls are ready for historical metrics.</p>
+      <p className={styles.caption}>{query.mode === "growth"
+        ? "Net change uses the snapshot before the start date and the snapshot on the end date."
+        : "Stars and forks show the latest totals."}</p>
+      {growth === null && <p className={styles.error} role="status">Growth history is unavailable. Reload to try again.</p>}
       {rows.length === 0 ? (
         !hasRepositories ? <p>This account has no public repositories.</p> : (
           <p>
@@ -96,7 +115,7 @@ export function OverviewTable({
                           aria-label={`Sort by ${label}, ${nextDir === "asc" ? "ascending" : "descending"}`}
                           href={overviewHref(login, { ...query, sort: key, dir: nextDir, page: 1 })}
                         >
-                          {label} <span aria-hidden="true">{active ? (query.dir === "asc" ? "↑" : "↓") : "↕"}</span>
+                          {label}{query.mode === "growth" && " change"} <span aria-hidden="true">{active ? (query.dir === "asc" ? "↑" : "↓") : "↕"}</span>
                         </Link>
                       </th>
                     );
@@ -118,8 +137,19 @@ export function OverviewTable({
                       )}
                       {repo.description && <span className={styles.description}>{repo.description}</span>}
                     </th>
-                    <td>{numbers.format(repo.latestStars)}</td>
-                    <td>{numbers.format(repo.latestForks)}</td>
+                    {query.mode === "growth" ? (
+                      <GrowthCells
+                        delta={growth?.get(repo.id)}
+                        snapshots={snapshots?.get(repo.id)}
+                        unavailable={growth === null}
+                        range={query.range}
+                      />
+                    ) : (
+                      <>
+                        <td>{numbers.format(repo.latestStars)}</td>
+                        <td>{numbers.format(repo.latestForks)}</td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -133,5 +163,32 @@ export function OverviewTable({
         </>
       )}
     </section>
+  );
+}
+
+function GrowthCells({ delta, snapshots, range, unavailable }: {
+  delta?: RepositoryCounts;
+  snapshots?: CounterSnapshot[];
+  range: OverviewQuery["range"];
+  unavailable: boolean;
+}) {
+  const empty = unavailable ? "Unavailable" : "No history";
+  const points = snapshots
+    ? dailyCounterChanges(snapshots, range).map(({ day, delta }) => ({
+        day, value: delta?.stars.toString() ?? null,
+      }))
+    : [];
+  const observed = points.filter(({ value }) => value !== null).length;
+
+  return (
+    <>
+      <td>
+        {delta ? formatCounterChange(delta.stars) : empty}
+        {observed > 0 && <CounterLine points={points} metric="stars" compact
+          summary={`Daily net star change. Observed ${observed} of ${points.length} days.`}
+        />}
+      </td>
+      <td>{delta ? formatCounterChange(delta.forks) : empty}</td>
+    </>
   );
 }

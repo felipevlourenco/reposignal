@@ -14,6 +14,8 @@ const payload = z.object({
   visibility: z.string().optional(),
   description: z.string().nullable(),
   has_issues: z.boolean(),
+  stargazers_count: z.number().int().nonnegative(),
+  forks_count: z.number().int().nonnegative(),
 });
 
 export type PublicRepository = {
@@ -22,6 +24,8 @@ export type PublicRepository = {
   owner: string;
   description: string | null;
   issuesEnabled: boolean;
+  stars: bigint;
+  forks: bigint;
   url: string;
 };
 
@@ -53,6 +57,8 @@ export const getPublicRepository = cache(async (login: string, repo: string): Pr
         owner: canonicalOwner,
         description: data.description,
         issuesEnabled: data.has_issues,
+        stars: BigInt(data.stargazers_count),
+        forks: BigInt(data.forks_count),
         url: `https://github.com/${canonicalOwner}/${encodeURIComponent(data.name)}`,
       },
     };

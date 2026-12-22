@@ -9,11 +9,14 @@ import {
   removeAccountForBrowser,
   saveAccountForBrowser,
 } from "../../src/features/accounts/saved-accounts";
+import { readAccountGrowth, readCounterSnapshots } from "../../src/features/repositories/counter-snapshots";
+import { collectRepositoryCounts } from "../../src/lib/server/sync/repository-counts";
+import { dailyCounterChanges } from "../../src/lib/metrics/repository-counts";
 import { getRecentActivity } from "../../src/features/repositories/recent-activity";
 import { getPublicCatalog } from "../../src/features/accounts/catalog";
 import * as dbClient from "../../src/lib/server/db/client";
 import { createDatabase } from "../../src/lib/server/db/client";
-import { browserSessions, githubAccounts, recentActivityCache, repositories, sourceStates, workspaces } from "../../src/lib/server/db/schema";
+import { browserSessions, githubAccounts, recentActivityCache, repoDailySnapshots, repositories, sourceStates, workspaces } from "../../src/lib/server/db/schema";
 import { readDatabaseUrl } from "../../src/lib/server/env";
 import { upstream } from "./setup";
 
@@ -197,6 +200,8 @@ it("retains the last successful issue sync when only the Issues endpoint fails",
     name: "activity",
     description: null,
     issuesEnabled: true,
+    stars: 0n,
+    forks: 0n,
     url: "https://github.com/activity-cache-fixture/activity",
   };
   const lastSuccess = new Date(Date.now() - 16 * 60_000);
@@ -234,6 +239,55 @@ it("retains the last successful issue sync when only the Issues endpoint fails",
   } finally {
     getDatabase.mockRestore();
     await database.db.delete(repositories).where(eq(repositories.id, repo.id));
+    await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
+  }
+});
+
+it("collects daily repository counts and keeps the newest observation per UTC day", async () => {
+  const accountId = 901n;
+  const repositoryId = 902n;
+  const login = "snapshot-fixture";
+  const name = "tintora";
+  const range = { from: "2026-03-02", to: "2026-03-02" };
+  const getDatabase = vi.spyOn(dbClient, "getDatabase").mockReturnValue(database.db);
+  let stars = 10;
+  try {
+    await database.db.insert(githubAccounts).values({ id: accountId, login, kind: "user" });
+    await database.db.insert(repositories).values({
+      id: repositoryId, accountId, name, htmlUrl: `https://github.com/${login}/${name}`,
+      isFork: false, isArchived: false, publicAvailable: true,
+      latestStars: 0n, latestForks: 0n, observedAt: new Date("2026-03-01T04:30:00Z"),
+    });
+
+    upstream.use(http.get(`https://api.github.com/repos/${login}/${name}`, () => HttpResponse.json({
+      id: Number(repositoryId), name, owner: { login }, description: null, has_issues: true,
+      private: false, stargazers_count: stars, forks_count: 4,
+    })));
+
+    await expect(collectRepositoryCounts(repositoryId, new Date("2026-03-01T23:59:00Z"))).resolves.toBe("recorded");
+    stars = 12;
+    await collectRepositoryCounts(repositoryId, new Date("2026-03-02T00:01:00Z"));
+    stars = 13;
+    await collectRepositoryCounts(repositoryId, new Date("2026-03-02T12:00:00Z"));
+    stars = 99;
+    await collectRepositoryCounts(repositoryId, new Date("2026-03-02T09:00:00Z"));
+
+    const history = (await readCounterSnapshots([repositoryId], range)).get(repositoryId) ?? [];
+    expect(history).toHaveLength(2);
+    expect(dailyCounterChanges(history, range)).toEqual([
+      { day: "2026-03-02", delta: { stars: 3n, forks: 0n } },
+    ]);
+    expect((await readAccountGrowth(accountId, range)).get(repositoryId)).toEqual({ stars: 3n, forks: 0n });
+    expect((await readAccountGrowth(accountId, { ...range, to: "2026-03-03" })).has(repositoryId)).toBe(false);
+
+    upstream.use(http.get(`https://api.github.com/repos/${login}/${name}`, () =>
+      HttpResponse.json({ message: "Not Found" }, { status: 404 })));
+    await expect(collectRepositoryCounts(repositoryId, new Date("2026-03-03T08:00:00Z"))).resolves.toBe("skipped");
+    expect(await database.db.select().from(repoDailySnapshots)
+      .where(eq(repoDailySnapshots.repositoryId, repositoryId))).toHaveLength(2);
+  } finally {
+    getDatabase.mockRestore();
+    await database.db.delete(repositories).where(eq(repositories.id, repositoryId));
     await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
   }
 });

@@ -11,6 +11,8 @@ const repository: PublicRepository = {
   owner: "felipevlourenco",
   description: null,
   issuesEnabled: true,
+  stars: 9n,
+  forks: 3n,
   url: "https://github.com/felipevlourenco/tintora",
 };
 
@@ -58,6 +60,8 @@ it("checks live repository visibility before exposing activity", async () => {
     private: false,
     visibility: "public",
     has_issues: true,
+    stargazers_count: 9,
+    forks_count: 3,
   };
 
   upstream.use(http.get(root, ({ request }) => {

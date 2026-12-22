@@ -1,10 +1,12 @@
 import { latestCompletedDay, parseDateRange, trailingRange, type DateRange } from "../../lib/metrics/dates";
+import type { RepositoryCounts } from "../../lib/metrics/repository-counts";
 import { accountPath } from "./login";
 
 type QueryParams = Record<string, string | string[] | undefined>;
 type Sort = "name" | "stars" | "forks";
 
 export type OverviewQuery = {
+  mode: "totals" | "growth";
   sort: Sort;
   dir: "asc" | "desc";
   hideForks: boolean;
@@ -23,6 +25,7 @@ export function parseOverviewQuery(params: QueryParams, now = new Date()) {
   const customRange = parseDateRange(params.from, params.to, latestDay);
   const dateError = (params.from !== undefined || params.to !== undefined) && !customRange;
   const query: OverviewQuery = {
+    mode: params.mode === "growth" ? "growth" : "totals",
     sort,
     dir: sort === "name" || params.dir === "asc" ? "asc" : "desc",
     hideForks: params.hideForks === "1",
@@ -35,8 +38,9 @@ export function parseOverviewQuery(params: QueryParams, now = new Date()) {
 }
 
 export function overviewHref(login: string, query: OverviewQuery) {
-  const { range, page, hideArchived, hideForks, compare, sort, dir } = query;
+  const { range, page, hideArchived, hideForks, compare, mode, sort, dir } = query;
   const params = new URLSearchParams({ from: range.from, to: range.to });
+  if (mode === "growth") params.set("mode", mode);
   if (sort !== "name") {
     params.set("sort", sort);
     params.set("dir", dir);
@@ -60,15 +64,28 @@ type OverviewRow = {
   latestForks: bigint;
 };
 
-export function selectOverviewRows<T extends OverviewRow>(repositories: readonly T[], query: OverviewQuery) {
-  const { sort, dir, hideForks, hideArchived } = query;
-  const metric = sort === "stars" ? "latestStars" : sort === "forks" ? "latestForks" : null;
+export function selectOverviewRows<T extends OverviewRow>(
+  repositories: readonly T[],
+  query: OverviewQuery,
+  growth?: ReadonlyMap<bigint, RepositoryCounts> | null,
+) {
+  const { mode, sort, dir, hideForks, hideArchived } = query;
+
+  function value(row: T, metric: "stars" | "forks") {
+    if (mode === "growth") return growth?.get(row.id)?.[metric];
+    return metric === "stars" ? row.latestStars : row.latestForks;
+  }
   const sorted = repositories.filter((repo) =>
     (!hideForks || !repo.isFork) && (!hideArchived || !repo.isArchived)
   ).sort((a, b) => {
-    if (metric && a[metric] !== b[metric]) {
-      const byMetric = a[metric] < b[metric] ? -1 : 1;
-      return dir === "asc" ? byMetric : -byMetric;
+    if (sort !== "name") {
+      const first = value(a, sort);
+      const second = value(b, sort);
+      if (first !== second) {
+        if (first === undefined) return 1;
+        if (second === undefined) return -1;
+        return (first < second ? -1 : 1) * (dir === "asc" ? 1 : -1);
+      }
     }
     return names.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
