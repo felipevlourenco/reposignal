@@ -2,10 +2,17 @@ import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { http, HttpResponse } from "msw";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import {
+  isAccountSaved,
+  listMonitoredAccounts,
+  listSavedAccounts,
+  removeAccountForBrowser,
+  saveAccountForBrowser,
+} from "../../src/features/accounts/saved-accounts";
 import { getPublicCatalog } from "../../src/features/accounts/catalog";
 import * as dbClient from "../../src/lib/server/db/client";
 import { createDatabase } from "../../src/lib/server/db/client";
-import { githubAccounts, repositories, sourceStates } from "../../src/lib/server/db/schema";
+import { browserSessions, githubAccounts, repositories, sourceStates, workspaces } from "../../src/lib/server/db/schema";
 import { readDatabaseUrl } from "../../src/lib/server/env";
 import { upstream } from "./setup";
 
@@ -126,6 +133,57 @@ it("keeps the previous complete catalog when a refresh fails after page one", as
     getDatabase.mockRestore();
     await database.db.delete(sourceStates).where(eq(sourceStates.subjectKey, accountId.toString()));
     await database.db.delete(repositories).where(eq(repositories.accountId, accountId));
+    await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
+  }
+});
+
+it("keeps browser saves private and removes enrollment after the final save is removed", async () => {
+  const accountId = 701n;
+  const now = new Date();
+  const ids = new Set<string>();
+  const getDatabase = vi.spyOn(dbClient, "getDatabase").mockReturnValue(database.db);
+  try {
+    await database.db.insert(githubAccounts).values({
+      id: accountId,
+      login: "browser-save-fixture",
+      kind: "user",
+    });
+
+    const first = await saveAccountForBrowser(accountId, undefined, now);
+    if ("error" in first) throw new Error(first.error);
+    ids.add(first.session.workspaceId);
+    const token = first.session.token;
+
+    const duplicate = await saveAccountForBrowser(accountId, token, now);
+    if ("error" in duplicate) throw new Error(duplicate.error);
+    expect(duplicate.session.workspaceId).toBe(first.session.workspaceId);
+    await expect(listSavedAccounts(token)).resolves.toMatchObject([{ id: accountId }]);
+    await expect(listSavedAccounts(undefined)).resolves.toEqual([]);
+    await expect(removeAccountForBrowser(accountId, undefined, now)).resolves.toBeUndefined();
+
+    const [persistedSession] = await database.db
+      .select({ hash: browserSessions.cookieTokenHash })
+      .from(browserSessions)
+      .where(eq(browserSessions.workspaceId, first.session.workspaceId));
+    expect(persistedSession.hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(persistedSession.hash).not.toBe(token);
+
+    const other = await saveAccountForBrowser(accountId, undefined, now);
+    if ("error" in other) throw new Error(other.error);
+    ids.add(other.session.workspaceId);
+
+    await removeAccountForBrowser(accountId, other.session.token, now);
+    await expect(listSavedAccounts(other.session.token)).resolves.toEqual([]);
+    await expect(isAccountSaved(token, accountId)).resolves.toBe(true);
+    expect(await listMonitoredAccounts(now)).toContainEqual({ accountId });
+    expect(await listMonitoredAccounts(first.session.expiresAt)).not.toContainEqual({ accountId });
+
+    await removeAccountForBrowser(accountId, token, now);
+    await expect(listSavedAccounts(token)).resolves.toEqual([]);
+    expect(await listMonitoredAccounts(now)).not.toContainEqual({ accountId });
+  } finally {
+    getDatabase.mockRestore();
+    for (const id of ids) await database.db.delete(workspaces).where(eq(workspaces.id, id));
     await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
   }
 });

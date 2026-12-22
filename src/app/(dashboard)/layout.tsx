@@ -13,6 +13,10 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           <Link className={styles.wordmark} href="/">
             RepoSignal
           </Link>
+          <nav className={styles.navigation} aria-label="Main navigation">
+            <Link href="/">Lookup</Link>
+            <Link href="/#saved">Saved accounts</Link>
+          </nav>
         </div>
       </header>
       <main className={styles.main} id="main-content" tabIndex={-1}>

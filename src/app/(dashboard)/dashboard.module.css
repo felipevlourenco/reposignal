@@ -103,3 +103,19 @@
     margin-block-start: calc(var(--font-label) * 1.5 + var(--space-4));
   }
 }
+
+.navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-16);
+  align-items: center;
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-16);
+  font-size: var(--font-label);
+}
+
+.navigation a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}

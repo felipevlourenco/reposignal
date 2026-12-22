@@ -76,3 +76,16 @@
   gap: var(--space-16);
   margin-block-start: var(--space-16);
 }
+
+.savedAction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+  margin-block: var(--space-12);
+}
+
+.savedAction span {
+  color: var(--color-success);
+  font-weight: 600;
+}

@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getPublicCatalog } from "@/features/accounts/catalog";
 import { accountPath, parseGitHubLogin } from "@/features/accounts/login";
+import { SavedAccountForm } from "@/features/accounts/saved-account-form";
+import { isAccountSaved } from "@/features/accounts/saved-accounts";
+import { readBrowserToken } from "@/lib/server/sessions/browser";
 import styles from "./overview.module.css";
 
 const pageSize = 25;
@@ -47,6 +50,7 @@ export default async function AccountOverview({ params, searchParams }: PageProp
   const page = Math.min(requested, pageCount);
   if (account.login !== login || requested !== page) redirect(accountPath(account.login, page));
 
+  const saved = await isAccountSaved(await readBrowserToken(), account.id).catch(() => null);
   const start = (page - 1) * pageSize;
   const rows = sorted.slice(start, start + pageSize);
 
@@ -61,6 +65,20 @@ export default async function AccountOverview({ params, searchParams }: PageProp
           {account.kind === "org" ? "Organization" : "User"}
         </p>
       </header>
+
+      <div className={styles.savedAction}>
+        {saved === null ? <p role="status">Saved account status is unavailable.</p> : (
+          <>
+            {saved && <span role="status">Saved</span>}
+            <SavedAccountForm
+              key={saved ? "remove" : "save"}
+              id={account.id.toString()}
+              login={account.login}
+              operation={saved ? "remove" : "save"}
+            />
+          </>
+        )}
+      </div>
 
       {result.stale && <p className={styles.warning} role="status">
         GitHub couldn’t refresh this catalog. Showing the last successful lookup.

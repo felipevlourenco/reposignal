@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { accountPath, parseGitHubLogin } from "@/features/accounts/login";
+import { SavedAccountsList } from "@/features/accounts/saved-accounts-list";
 import { getDatabase } from "@/lib/server/db/client";
 import styles from "./dashboard.module.css";
 
@@ -55,26 +56,31 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     : "Enter a GitHub username or organization, such as felipevlourenco.";
 
   return (
-    <section className={styles.intro} aria-labelledby="home-title">
-      <h1 id="home-title">Public repository analytics</h1>
-      <p>Track adoption and activity across public GitHub repositories.</p>
-      <form className={styles.lookupForm} action="/" method="get">
-        <Input
-          id="github-login"
-          name="login"
-          label="GitHub username or organization"
-          placeholder="felipevlourenco"
-          defaultValue={entry}
-          autoCapitalize="none"
-          spellCheck={false}
-          required
-          error={error}
-        />
-        <Button type="submit">Look up</Button>
-      </form>
-      <Suspense fallback={<DatabaseStatusLabel state="checking" />}>
-        <DatabaseStatus />
+    <>
+      <section className={styles.intro} aria-labelledby="home-title">
+        <h1 id="home-title">Public repository analytics</h1>
+        <p>Track adoption and activity across public GitHub repositories.</p>
+        <form className={styles.lookupForm} action="/" method="get">
+          <Input
+            id="github-login"
+            name="login"
+            label="GitHub username or organization"
+            placeholder="felipevlourenco"
+            defaultValue={entry}
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            error={error}
+          />
+          <Button type="submit">Look up</Button>
+        </form>
+        <Suspense fallback={<DatabaseStatusLabel state="checking" />}>
+          <DatabaseStatus />
+        </Suspense>
+      </section>
+      <Suspense fallback={<p role="status">Loading saved accounts…</p>}>
+        <SavedAccountsList />
       </Suspense>
-    </section>
+    </>
   );
 }

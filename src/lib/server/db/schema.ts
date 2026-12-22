@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   index,
+  integer,
   pgEnum,
   pgTable,
   primaryKey,
@@ -73,4 +74,35 @@ export const sourceStates = pgTable("source_states", {
 }, (table) => [
   primaryKey({ columns: [table.source, table.subjectKey] }),
   index("source_states_next_due_idx").on(table.nextDueAt),
+]);
+
+export const browserSessions = pgTable("browser_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  cookieTokenHash: text("cookie_token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  githubUserId: bigint("github_user_id", { mode: "bigint" }),
+  githubTokenCiphertext: text("github_token_ciphertext"),
+  githubTokenExpiresAt: timestamp("github_token_expires_at", { withTimezone: true }),
+}, (table) => [
+  index("browser_sessions_workspace_expires_idx").on(table.workspaceId, table.expiresAt),
+]);
+
+export const savedAccounts = pgTable("saved_accounts", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  accountId: bigint("account_id", { mode: "bigint" }).notNull()
+    .references(() => githubAccounts.id),
+  savedAt: timestamp("saved_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.accountId] }),
+  index("saved_accounts_account_idx").on(table.accountId),
+]);
+
+export const savedAccountRateLimits = pgTable("saved_account_rate_limits", {
+  clientKey: text("client_key").notNull(),
+  windowAt: timestamp("window_at", { withTimezone: true }).notNull(),
+  requests: integer("requests").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.clientKey, table.windowAt] }),
+  index("saved_account_rate_limits_window_idx").on(table.windowAt),
 ]);
