@@ -12,6 +12,8 @@ import {
 import { readAccountGrowth, readCounterSnapshots } from "../../src/features/repositories/counter-snapshots";
 import { collectRepositoryCounts } from "../../src/lib/server/sync/repository-counts";
 import { dailyCounterChanges } from "../../src/lib/metrics/repository-counts";
+import { readAccountReleaseTotals, readLatestReleaseInventory } from "../../src/features/repositories/release-inventory";
+import { collectReleaseScan } from "../../src/lib/server/sync/releases";
 import { getRecentActivity } from "../../src/features/repositories/recent-activity";
 import { getPublicCatalog } from "../../src/features/accounts/catalog";
 import * as dbClient from "../../src/lib/server/db/client";
@@ -288,6 +290,96 @@ it("collects daily repository counts and keeps the newest observation per UTC da
   } finally {
     getDatabase.mockRestore();
     await database.db.delete(repositories).where(eq(repositories.id, repositoryId));
+    await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
+  }
+});
+
+it("reconciles paginated release totals and leaves the previous scan intact after a partial refresh", async () => {
+  const accountId = 1001n;
+  const repo = {
+    id: 1002n, owner: "release-scan-fixture", name: "tintora",
+    description: null, issuesEnabled: true, stars: 0n, forks: 0n,
+    url: "https://github.com/release-scan-fixture/tintora",
+  };
+  const root = "https://api.github.com/repos/release-scan-fixture/tintora/releases";
+  const observedAt = new Date("2026-03-01T04:30:00Z");
+  const release = (id: number, tag: string, extra = {}) => ({
+    id, tag_name: tag, published_at: "2026-02-20T08:00:00Z", draft: false,
+    prerelease: false, assets: [{ id }], ...extra,
+    zipball_url: "https://example.test/generated.zip",
+    tarball_url: "https://example.test/generated.tar.gz",
+  });
+  const file = (id: number, name: string, download_count: number, state = "uploaded") =>
+    ({ id, name, download_count, state });
+  let failSecondPage = false;
+  const getDatabase = vi.spyOn(dbClient, "getDatabase").mockReturnValue(database.db);
+
+  try {
+    await database.db.insert(githubAccounts).values({ id: accountId, login: repo.owner, kind: "user" });
+    await database.db.insert(repositories).values({
+      id: repo.id, accountId, name: repo.name, htmlUrl: repo.url,
+      isFork: false, isArchived: false, publicAvailable: true,
+      latestStars: 0n, latestForks: 0n, observedAt,
+    });
+    upstream.use(
+      http.get(root, ({ request }) => {
+        if (new URL(request.url).searchParams.get("page") === "2") {
+          return HttpResponse.json([
+            release(1103, "v1.0", { assets: [] }),
+            release(1102, "v1.1-beta", { prerelease: true }),
+          ]);
+        }
+        return HttpResponse.json([release(1104, "v1.2"), release(1105, "draft", { draft: true })], {
+          headers: { Link: `<${root}?page=2>; rel="next"` },
+        });
+      }),
+      http.get(`${root}/1104/assets`, ({ request }) => {
+        if (new URL(request.url).searchParams.get("page") === "2") {
+          return failSecondPage
+            ? HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+            : HttpResponse.json([file(1202, "app-linux.tar.gz", 5)]);
+        }
+        return HttpResponse.json([file(1201, "app-mac.zip", failSecondPage ? 999 : 7)], {
+          headers: { Link: `<${root}/1104/assets?page=2>; rel="next"` },
+        });
+      }),
+      http.get(`${root}/1102/assets`, () => HttpResponse.json([
+        file(1203, "beta.zip", 3), file(1204, "unuploaded.zip", 0, "open"),
+      ])),
+    );
+
+    await expect(collectReleaseScan(repo, observedAt)).resolves.toBe("recorded");
+    const result = await readLatestReleaseInventory(repo.id);
+    expect(result).toMatchObject({
+      downloads: 15n, observedAt, versions: [
+        { tag: "v1.2", downloads: 12n, files: [
+          { filename: "app-linux.tar.gz", downloads: 5n },
+          { filename: "app-mac.zip", downloads: 7n },
+        ] },
+        { tag: "v1.0", downloads: 0n, files: [] },
+        { tag: "v1.1-beta", isPrerelease: true, downloads: 3n, files: [
+          { filename: "beta.zip", downloads: 3n },
+        ] },
+      ],
+    });
+    expect((await readAccountReleaseTotals(accountId)).get(repo.id)).toEqual({ downloads: 15n, observedAt });
+
+    failSecondPage = true;
+    await expect(collectReleaseScan(repo, new Date("2026-03-02T05:30:00Z"))).rejects.toMatchObject({ status: 503 });
+    await expect(readLatestReleaseInventory(repo.id)).resolves.toEqual(result);
+    expect((await readAccountReleaseTotals(accountId)).get(repo.id)).toEqual({ downloads: 15n, observedAt });
+
+    upstream.use(http.get(root, () => HttpResponse.json([])));
+    const emptyAt = new Date("2026-03-02T06:30:00Z");
+    await expect(collectReleaseScan(repo, emptyAt)).resolves.toBe("recorded");
+    await expect(readLatestReleaseInventory(repo.id)).resolves.toEqual({
+      downloads: 0n, observedAt: emptyAt, versions: [],
+    });
+    expect((await readAccountReleaseTotals(accountId)).get(repo.id)).toEqual({ downloads: 0n, observedAt: emptyAt });
+  } finally {
+    getDatabase.mockRestore();
+    await database.db.delete(sourceStates).where(eq(sourceStates.subjectKey, repo.id.toString()));
+    await database.db.delete(repositories).where(eq(repositories.id, repo.id));
     await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
   }
 });

@@ -50,6 +50,20 @@ describe("overview URL controls", () => {
 });
 
 describe("repository selection", () => {
+  it("sorts release downloads numerically and keeps unknown totals last", () => {
+    const rows = [
+      repository(1, "Unknown", 0n, 0n),
+      repository(2, "No downloads", 0n, 0n),
+      repository(3, "Published", 0n, 0n),
+    ];
+    const totals = new Map([[2n, { downloads: 0n }], [3n, { downloads: 20n }]]);
+    const query = { ...base, sort: "releaseDownloads" } as const;
+    expect(selectOverviewRows(rows, { ...query, dir: "desc" }, undefined, totals).rows.map(({ id }) => id))
+      .toEqual([3n, 2n, 1n]);
+    expect(selectOverviewRows(rows, { ...query, dir: "asc" }, undefined, totals).rows.map(({ id }) => id))
+      .toEqual([2n, 3n, 1n]);
+  });
+
   it("sorts signed growth and places missing history after known values in both directions", () => {
     const rows = [
       repository(1, "Unknown", 100n, 0n),

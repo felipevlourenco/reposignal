@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { parseOverviewQuery } from "@/features/accounts/overview-query";
 import { ActivityPanel, ActivityPanelLoading } from "@/features/repositories/activity-panel";
 import { RepositoryCounterTrends } from "@/features/repositories/counter-trends";
+import { RepositoryReleaseDownloads } from "@/features/repositories/release-downloads";
 import { repositoryPath, withRepositoryDates } from "@/features/repositories/navigation";
 import { getPublicRepository } from "@/lib/server/github/repository";
 import { previousRange } from "@/lib/metrics/dates";
@@ -30,6 +31,9 @@ export default async function RepositoryActivity({ params, searchParams }: PageP
       </p>
       <Suspense fallback={<p role="status">Loading star and fork trends…</p>}>
         <RepositoryCounterTrends repositoryId={repository.id} range={query.range} />
+      </Suspense>
+      <Suspense fallback={<p role="status">Loading release downloads…</p>}>
+        <RepositoryReleaseDownloads repository={repository} />
       </Suspense>
       <div className={styles.activity}>
         <Suspense fallback={<ActivityPanelLoading title="Recent issues" />}>

@@ -3,7 +3,7 @@ import type { RepositoryCounts } from "../../lib/metrics/repository-counts";
 import { accountPath } from "./login";
 
 type QueryParams = Record<string, string | string[] | undefined>;
-type Sort = "name" | "stars" | "forks";
+type Sort = "name" | "stars" | "forks" | "releaseDownloads";
 
 export type OverviewQuery = {
   mode: "totals" | "growth";
@@ -18,14 +18,16 @@ export type OverviewQuery = {
 
 export function parseOverviewQuery(params: QueryParams, now = new Date()) {
   const latestDay = latestCompletedDay(now);
-  const sort = params.sort === "stars" || params.sort === "forks" ? params.sort : "name";
+  const mode = params.mode === "growth" ? "growth" : "totals";
+  const sort = params.sort === "stars" || params.sort === "forks" ||
+    (params.sort === "releaseDownloads" && mode === "totals") ? params.sort : "name";
   const parsedPage = typeof params.page === "string" && /^[1-9]\d*$/.test(params.page)
     ? Number(params.page)
     : 1;
   const customRange = parseDateRange(params.from, params.to, latestDay);
   const dateError = (params.from !== undefined || params.to !== undefined) && !customRange;
   const query: OverviewQuery = {
-    mode: params.mode === "growth" ? "growth" : "totals",
+    mode,
     sort,
     dir: sort === "name" || params.dir === "asc" ? "asc" : "desc",
     hideForks: params.hideForks === "1",
@@ -41,7 +43,7 @@ export function overviewHref(login: string, query: OverviewQuery) {
   const { range, page, hideArchived, hideForks, compare, mode, sort, dir } = query;
   const params = new URLSearchParams({ from: range.from, to: range.to });
   if (mode === "growth") params.set("mode", mode);
-  if (sort !== "name") {
+  if (sort !== "name" && (sort !== "releaseDownloads" || mode === "totals")) {
     params.set("sort", sort);
     params.set("dir", dir);
   }
@@ -68,10 +70,12 @@ export function selectOverviewRows<T extends OverviewRow>(
   repositories: readonly T[],
   query: OverviewQuery,
   growth?: ReadonlyMap<bigint, RepositoryCounts> | null,
+  releaseTotals?: ReadonlyMap<bigint, { downloads: bigint }> | null,
 ) {
   const { mode, sort, dir, hideForks, hideArchived } = query;
 
-  function value(row: T, metric: "stars" | "forks") {
+  function value(row: T, metric: Exclude<Sort, "name">) {
+    if (metric === "releaseDownloads") return releaseTotals?.get(row.id)?.downloads;
     if (mode === "growth") return growth?.get(row.id)?.[metric];
     return metric === "stars" ? row.latestStars : row.latestForks;
   }

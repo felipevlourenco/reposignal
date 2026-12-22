@@ -7,6 +7,7 @@ import { OverviewTable } from "@/features/accounts/overview-table";
 import { SavedAccountForm } from "@/features/accounts/saved-account-form";
 import { isAccountSaved } from "@/features/accounts/saved-accounts";
 import { readAccountGrowth, readCounterSnapshots } from "@/features/repositories/counter-snapshots";
+import { readAccountReleaseTotals } from "@/features/repositories/release-inventory";
 import { readBrowserToken } from "@/lib/server/sessions/browser";
 import styles from "./overview.module.css";
 
@@ -43,10 +44,11 @@ export default async function AccountOverview({ params, searchParams }: PageProp
   }
 
   const { account, repositories, observedAt } = result.catalog;
-  const growth = query.mode === "growth"
-    ? await readAccountGrowth(account.id, query.range).catch(() => null)
-    : undefined;
-  const selection = selectOverviewRows(repositories, query, growth);
+  const [growth, releaseTotals] = await Promise.all([
+    query.mode === "growth" ? readAccountGrowth(account.id, query.range).catch(() => null) : undefined,
+    query.mode === "totals" ? readAccountReleaseTotals(account.id).catch(() => null) : undefined,
+  ]);
+  const selection = selectOverviewRows(repositories, query, growth, releaseTotals);
   if (account.login !== login || query.page !== selection.page) {
     redirect(overviewHref(account.login, { ...query, page: selection.page }));
   }
@@ -101,6 +103,7 @@ export default async function AccountOverview({ params, searchParams }: PageProp
         dateError={dateError}
         growth={growth}
         snapshots={snapshots}
+        releaseTotals={releaseTotals}
       />
     </section>
   );

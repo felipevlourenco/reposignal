@@ -1,0 +1,7 @@
+.chart {
+  min-inline-size: 0;
+  inline-size: 100%;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}

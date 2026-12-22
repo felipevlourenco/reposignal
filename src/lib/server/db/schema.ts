@@ -5,6 +5,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -133,4 +134,64 @@ export const repoDailySnapshots = pgTable("repo_daily_snapshots", {
   primaryKey({ columns: [table.repositoryId, table.day] }),
   check("repo_daily_snapshots_stars_nonnegative", sql`${table.stars} >= 0`),
   check("repo_daily_snapshots_forks_nonnegative", sql`${table.forks} >= 0`),
+]);
+
+export const releases = pgTable("releases", {
+  id: bigint("id", { mode: "bigint" }).primaryKey(),
+  repositoryId: bigint("repository_id", { mode: "bigint" }).notNull()
+    .references(() => repositories.id, { onDelete: "cascade" }),
+  tag: text("tag").notNull(),
+  publishedAt: timestamp("published_at", { withTimezone: true }).notNull(),
+  htmlUrl: text("html_url").notNull(),
+  isPrerelease: boolean("is_prerelease").notNull(),
+}, (table) => [
+  index("releases_repository_idx").on(table.repositoryId),
+]);
+
+export const releaseAssets = pgTable("release_assets", {
+  id: bigint("id", { mode: "bigint" }).primaryKey(),
+  releaseId: bigint("release_id", { mode: "bigint" }).notNull()
+    .references(() => releases.id, { onDelete: "cascade" }),
+  filename: text("filename").notNull(),
+}, (table) => [
+  index("release_assets_release_idx").on(table.releaseId),
+]);
+
+export const releaseScans = pgTable("release_scans", {
+  repositoryId: bigint("repository_id", { mode: "bigint" }).notNull()
+    .references(() => repositories.id, { onDelete: "cascade" }),
+  day: date("day").notNull(),
+  observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.repositoryId, table.day] }),
+]);
+
+export const releaseScanVersions = pgTable("release_scan_versions", {
+  repositoryId: bigint("repository_id", { mode: "bigint" }).notNull(),
+  day: date("day").notNull(),
+  releaseId: bigint("release_id", { mode: "bigint" }).notNull()
+    .references(() => releases.id, { onDelete: "cascade" }),
+}, (table) => [
+  primaryKey({ columns: [table.repositoryId, table.day, table.releaseId] }),
+  foreignKey({
+    columns: [table.repositoryId, table.day],
+    foreignColumns: [releaseScans.repositoryId, releaseScans.day],
+  }).onDelete("cascade"),
+  index("release_scan_versions_release_idx").on(table.releaseId),
+]);
+
+export const releaseAssetSnapshots = pgTable("release_asset_snapshots", {
+  repositoryId: bigint("repository_id", { mode: "bigint" }).notNull(),
+  day: date("day").notNull(),
+  assetId: bigint("asset_id", { mode: "bigint" }).notNull()
+    .references(() => releaseAssets.id, { onDelete: "cascade" }),
+  downloads: bigint("downloads", { mode: "bigint" }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.repositoryId, table.day, table.assetId] }),
+  foreignKey({
+    columns: [table.repositoryId, table.day],
+    foreignColumns: [releaseScans.repositoryId, releaseScans.day],
+  }).onDelete("cascade"),
+  index("release_asset_snapshots_asset_idx").on(table.assetId),
+  check("release_asset_snapshots_downloads_nonnegative", sql`${table.downloads} >= 0`),
 ]);

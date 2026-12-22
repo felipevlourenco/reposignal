@@ -6,6 +6,7 @@ import { DateRangeFields } from "../../components/ui/date-range-fields";
 import { datePresets, previousRange, trailingRange } from "../../lib/metrics/dates";
 import { dailyCounterChanges, formatCounterChange, type CounterSnapshot, type RepositoryCounts } from "../../lib/metrics/repository-counts";
 import type { PublicCatalog } from "../../lib/server/github/public";
+import type { ReleaseTotal } from "../repositories/release-inventory";
 import { repositoryPath, withRepositoryDates } from "../repositories/navigation";
 import { accountPath } from "./login";
 import { overviewHref, type selectOverviewRows, type OverviewQuery } from "./overview-query";
@@ -15,6 +16,7 @@ const numbers = new Intl.NumberFormat("en-US");
 const sortColumns = [
   { key: "stars", label: "Stars" },
   { key: "forks", label: "Forks" },
+  { key: "releaseDownloads", label: "Release downloads" },
 ] as const;
 
 export function OverviewTable({
@@ -26,6 +28,7 @@ export function OverviewTable({
   dateError,
   growth,
   snapshots,
+  releaseTotals,
 }: {
   login: string;
   selection: ReturnType<typeof selectOverviewRows<PublicCatalog["repositories"][number]>>;
@@ -35,8 +38,10 @@ export function OverviewTable({
   dateError: boolean;
   growth?: Map<bigint, RepositoryCounts> | null;
   snapshots?: Map<bigint, CounterSnapshot[]>;
+  releaseTotals?: Map<bigint, ReleaseTotal> | null;
 }) {
   const { rows, total, page, pageCount, start } = selection;
+  const columns = query.mode === "totals" ? sortColumns : sortColumns.slice(0, 2);
   const previous = query.compare ? previousRange(query.range) : null;
 
   return (
@@ -84,7 +89,7 @@ export function OverviewTable({
       </Form>
       <p className={styles.caption}>{query.mode === "growth"
         ? "Net change uses the snapshot before the start date and the snapshot on the end date."
-        : "Stars and forks show the latest totals."}</p>
+        : "Showing the latest totals. Open a repository to collect its first release snapshot."}</p>
       {growth === null && <p className={styles.error} role="status">Growth history is unavailable. Reload to try again.</p>}
       {rows.length === 0 ? (
         !hasRepositories ? <p>This account has no public repositories.</p> : (
@@ -103,7 +108,7 @@ export function OverviewTable({
               <thead>
                 <tr>
                   <th scope="col">Repository</th>
-                  {sortColumns.map(({ key, label }) => {
+                  {columns.map(({ key, label }) => {
                     const active = query.sort === key;
                     const nextDir = active && query.dir === "desc" ? "asc" : "desc";
                     return (
@@ -148,6 +153,9 @@ export function OverviewTable({
                       <>
                         <td>{numbers.format(repo.latestStars)}</td>
                         <td>{numbers.format(repo.latestForks)}</td>
+                        <td>
+                          <ReleaseTotalCell value={releaseTotals?.get(repo.id)} unavailable={releaseTotals === null} />
+                        </td>
                       </>
                     )}
                   </tr>
@@ -189,6 +197,18 @@ function GrowthCells({ delta, snapshots, range, unavailable }: {
         />}
       </td>
       <td>{delta ? formatCounterChange(delta.forks) : empty}</td>
+    </>
+  );
+}
+
+function ReleaseTotalCell({ value, unavailable }: { value?: ReleaseTotal; unavailable: boolean }) {
+  if (!value) return unavailable ? "Unavailable" : "Not collected";
+  const day = value.observedAt.toISOString().slice(0, 10);
+
+  return (
+    <>
+      {numbers.format(value.downloads)}
+      <time className={styles.description} dateTime={value.observedAt.toISOString()}>{day} UTC</time>
     </>
   );
 }
