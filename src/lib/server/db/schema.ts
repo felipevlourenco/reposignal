@@ -195,3 +195,20 @@ export const releaseAssetSnapshots = pgTable("release_asset_snapshots", {
   index("release_asset_snapshots_asset_idx").on(table.assetId),
   check("release_asset_snapshots_downloads_nonnegative", sql`${table.downloads} >= 0`),
 ]);
+
+export const npmPackages = pgTable("npm_packages", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull().unique(),
+});
+
+export const repoPackageLinks = pgTable("repo_package_links", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  repositoryId: bigint("repository_id", { mode: "bigint" }).notNull()
+    .references(() => repositories.id, { onDelete: "cascade" }),
+  packageId: uuid("package_id").notNull().references(() => npmPackages.id),
+  linkedAt: timestamp("linked_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.repositoryId, table.packageId] }),
+  index("repo_package_links_repository_idx").on(table.repositoryId),
+  index("repo_package_links_package_idx").on(table.packageId),
+]);

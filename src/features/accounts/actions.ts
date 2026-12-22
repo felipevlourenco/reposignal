@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { readBrowserToken, writeBrowserToken } from "../../lib/server/sessions/browser";
-import { consumeSavedAccountRequest, getMutationRequest } from "../../lib/server/sessions/mutation-request";
+import { consumeWorkspaceMutationRequest, getMutationRequest } from "../../lib/server/sessions/mutation-request";
 import { accountPath } from "./login";
 import { removeAccountForBrowser, saveAccountForBrowser } from "./saved-accounts";
 
@@ -25,7 +25,7 @@ export async function changeSavedAccount(
   let login: string | undefined;
   try {
     const now = new Date();
-    if (!await consumeSavedAccountRequest(request.clientKey, now)) {
+    if (!await consumeWorkspaceMutationRequest(request.clientKey, now)) {
       return { error: "Too many changes. Try again in a minute." };
     }
 

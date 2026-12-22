@@ -26,7 +26,7 @@ export function getMutationRequest(headers: { get(name: string): string | null }
   return { clientKey, secure: origin.protocol === "https:" };
 }
 
-export async function consumeSavedAccountRequest(clientKey: string, now: Date) {
+export async function consumeWorkspaceMutationRequest(clientKey: string, now: Date) {
   const db = getDatabase();
   const windowAt = new Date(Math.floor(now.getTime() / minuteMs) * minuteMs);
   await db.delete(savedAccountRateLimits).where(lt(savedAccountRateLimits.windowAt, windowAt));

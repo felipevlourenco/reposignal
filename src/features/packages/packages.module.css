@@ -1,0 +1,81 @@
+.packages {
+  margin-block-start: var(--space-24);
+}
+
+.packages h2 {
+  margin: 0 0 var(--space-12);
+  font-size: var(--font-section);
+}
+
+.form {
+  display: grid;
+  gap: var(--space-12);
+  max-inline-size: 34rem;
+  margin-block: var(--space-16);
+  justify-items: start;
+}
+
+.form > div {
+  inline-size: 100%;
+}
+
+.list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-8) var(--space-16);
+  padding: var(--space-12) var(--space-16);
+}
+
+.row + .row {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.info {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.info a {
+  font-family: var(--font-geist-mono), monospace;
+}
+
+.status,
+.error {
+  margin: 0;
+  font-size: var(--font-label);
+}
+
+.status {
+  color: var(--color-muted);
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.unlink {
+  display: grid;
+  justify-items: start;
+}
+
+.srOnly {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}

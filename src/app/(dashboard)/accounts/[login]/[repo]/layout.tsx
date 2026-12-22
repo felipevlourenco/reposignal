@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { accountPath } from "@/features/accounts/login";
 import { RepositoryBreadcrumb } from "@/features/repositories/repository-breadcrumb";
+import { RepositoryTabs } from "@/features/repositories/repository-tabs";
 import { getPublicRepository } from "@/lib/server/github/repository";
 import { RepositoryUnavailable } from "./repository-unavailable";
 import styles from "./repository.module.css";
@@ -31,6 +32,9 @@ export default async function RepositoryLayout({ children, params }: LayoutProps
         {repository.description && <p>{repository.description}</p>}
         <a href={repository.url}>View on GitHub</a>
       </header>
+      <Suspense>
+        <RepositoryTabs owner={repository.owner} repo={repository.name} />
+      </Suspense>
       {children}
     </section>
   );

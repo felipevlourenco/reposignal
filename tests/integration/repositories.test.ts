@@ -15,11 +15,14 @@ import { dailyCounterChanges } from "../../src/lib/metrics/repository-counts";
 import { readAccountReleaseGrowth } from "../../src/features/repositories/release-history";
 import { readAccountReleaseTotals, readLatestReleaseInventory } from "../../src/features/repositories/release-inventory";
 import { collectReleaseScan } from "../../src/lib/server/sync/releases";
+import {
+  linkNpmPackage, listLinkedNpmPackages, listRepositoryPackages, unlinkNpmPackage,
+} from "../../src/features/packages/linked-packages";
 import { getRecentActivity } from "../../src/features/repositories/recent-activity";
 import { getPublicCatalog } from "../../src/features/accounts/catalog";
 import * as dbClient from "../../src/lib/server/db/client";
 import { createDatabase } from "../../src/lib/server/db/client";
-import { browserSessions, githubAccounts, recentActivityCache, repoDailySnapshots, repositories, sourceStates, workspaces } from "../../src/lib/server/db/schema";
+import { browserSessions, githubAccounts, npmPackages, recentActivityCache, repoDailySnapshots, repositories, sourceStates, workspaces } from "../../src/lib/server/db/schema";
 import { readDatabaseUrl } from "../../src/lib/server/env";
 import { upstream } from "./setup";
 
@@ -383,6 +386,75 @@ it("reconciles paginated release totals and leaves the previous scan intact afte
   } finally {
     getDatabase.mockRestore();
     await database.db.delete(sourceStates).where(eq(sourceStates.subjectKey, repo.id.toString()));
+    await database.db.delete(repositories).where(eq(repositories.id, repo.id));
+    await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
+  }
+});
+
+it("links and unlinks scoped and unscoped npm packages only in the current workspace", async () => {
+  const accountId = 1301n;
+  const repo = {
+    id: 1302n, owner: "npm-link-fixture", name: "tintora",
+    description: null, issuesEnabled: true, stars: 0n, forks: 0n,
+    url: "https://github.com/npm-link-fixture/tintora",
+  };
+  const names = ["tintora-link-fixture", "@sample/tintora-link-fixture"];
+  const workspaceIds = new Set<string>();
+  const getDatabase = vi.spyOn(dbClient, "getDatabase").mockReturnValue(database.db);
+  try {
+    await database.db.insert(githubAccounts).values({ id: accountId, login: repo.owner, kind: "user" });
+    await database.db.insert(repositories).values({
+      id: repo.id, accountId, name: repo.name, htmlUrl: repo.url,
+      isFork: false, isArchived: false, publicAvailable: true,
+      latestStars: 0n, latestForks: 0n, observedAt: new Date(),
+    });
+    upstream.use(
+      http.get("https://api.npmjs.org/downloads/point/last-week/:name", ({ params }) =>
+        HttpResponse.json({ package: params.name, downloads: 0 })),
+      http.get("https://registry.npmjs.org/:name", ({ params }) =>
+        HttpResponse.json({ name: params.name, versions: { "1.0.0": {} } })),
+    );
+
+    const first = await linkNpmPackage(repo, names[0]);
+    if ("error" in first) throw new Error(first.error);
+    workspaceIds.add(first.session.workspaceId);
+    const token = first.session.token;
+    await expect(linkNpmPackage(repo, names[1], token)).resolves.toMatchObject({
+      session: { workspaceId: first.session.workspaceId },
+    });
+    await expect(linkNpmPackage(repo, names[1], token)).resolves.toEqual({ error: "This package is already linked." });
+    const linked = await listRepositoryPackages(repo.id, token);
+    expect(linked.map(({ name }) => name).sort()).toEqual([...names].sort());
+    await expect(listRepositoryPackages(repo.id)).resolves.toEqual([]);
+    const scoped = linked.find(({ name }) => name.startsWith("@"))!;
+
+    // A real, different workspace cannot remove a link it does not own.
+    const other = await saveAccountForBrowser(accountId, undefined, new Date());
+    if ("error" in other) throw new Error(other.error);
+    workspaceIds.add(other.session.workspaceId);
+    await expect(listRepositoryPackages(repo.id, other.session.token)).resolves.toEqual([]);
+    await unlinkNpmPackage(repo.id, scoped.id, other.session.token);
+    expect(await listRepositoryPackages(repo.id, token)).toHaveLength(2);
+    expect((await listLinkedNpmPackages()).map(({ name }) => name)).toEqual(expect.arrayContaining(names));
+    const [queued] = await database.db.select({ status: sourceStates.status }).from(sourceStates)
+      .where(and(eq(sourceStates.source, "npm"), eq(sourceStates.subjectKey, scoped.id)));
+    expect(queued?.status).toBe("queued");
+
+    await unlinkNpmPackage(repo.id, scoped.id, token);
+    expect((await listRepositoryPackages(repo.id, token)).map(({ name }) => name)).toEqual([names[0]]);
+    expect((await listLinkedNpmPackages()).map(({ name }) => name)).not.toContain(names[1]);
+    expect(await database.db.select().from(npmPackages).where(eq(npmPackages.id, scoped.id))).toHaveLength(1);
+  } finally {
+    getDatabase.mockRestore();
+    for (const id of workspaceIds) await database.db.delete(workspaces).where(eq(workspaces.id, id));
+    for (const name of names) {
+      const [pkg] = await database.db.select({ id: npmPackages.id }).from(npmPackages)
+        .where(eq(npmPackages.name, name));
+      if (pkg) {
+        await database.db.delete(sourceStates).where(and(eq(sourceStates.source, "npm"), eq(sourceStates.subjectKey, pkg.id)));
+        await database.db.delete(npmPackages).where(eq(npmPackages.id, pkg.id));
+      }
+    }
     await database.db.delete(repositories).where(eq(repositories.id, repo.id));
     await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
   }
