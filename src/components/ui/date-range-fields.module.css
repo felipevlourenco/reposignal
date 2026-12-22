@@ -1,0 +1,18 @@
+.range {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.range legend {
+  margin-block-end: var(--space-4);
+  padding: 0;
+  font-weight: 600;
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}

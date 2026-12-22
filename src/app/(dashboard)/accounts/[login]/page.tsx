@@ -1,25 +1,25 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getPublicCatalog } from "@/features/accounts/catalog";
-import { accountPath, parseGitHubLogin } from "@/features/accounts/login";
+import { parseGitHubLogin } from "@/features/accounts/login";
+import { overviewHref, parseOverviewQuery, selectOverviewRows } from "@/features/accounts/overview-query";
+import { OverviewTable } from "@/features/accounts/overview-table";
 import { SavedAccountForm } from "@/features/accounts/saved-account-form";
 import { isAccountSaved } from "@/features/accounts/saved-accounts";
 import { readBrowserToken } from "@/lib/server/sessions/browser";
 import styles from "./overview.module.css";
 
-const pageSize = 25;
-const numbers = new Intl.NumberFormat("en-US");
 const timestamp = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
   timeStyle: "short",
   timeZone: "UTC",
 });
-const names = new Intl.Collator("en", { sensitivity: "base" });
 
 export default async function AccountOverview({ params, searchParams }: PageProps<"/accounts/[login]">) {
-  const [{ login }, { page: pageParam }] = await Promise.all([params, searchParams]);
+  const [{ login }, rawQuery] = await Promise.all([params, searchParams]);
   const validLogin = parseGitHubLogin(login);
   if (!validLogin) notFound();
+  const { query, dateError, latestDay } = parseOverviewQuery(rawQuery);
 
   const result = await getPublicCatalog(validLogin);
   if (result.kind === "missing") notFound();
@@ -34,7 +34,7 @@ export default async function AccountOverview({ params, searchParams }: PageProp
             : "RepoSignal couldn’t load this account’s public repositories from GitHub."}
         </p>
         <div className={styles.links}>
-          <a href={accountPath(validLogin)}>Try again</a>
+          <a href={overviewHref(validLogin, query)}>Try again</a>
           <Link href="/">Look up another account</Link>
         </div>
       </section>
@@ -42,17 +42,12 @@ export default async function AccountOverview({ params, searchParams }: PageProp
   }
 
   const { account, repositories, observedAt } = result.catalog;
-  const sorted = repositories.toSorted((a, b) => names.compare(a.name, b.name));
-  const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
-  const requested = typeof pageParam === "string" && /^[1-9]\d*$/.test(pageParam)
-    ? Number(pageParam)
-    : 1;
-  const page = Math.min(requested, pageCount);
-  if (account.login !== login || requested !== page) redirect(accountPath(account.login, page));
+  const selection = selectOverviewRows(repositories, query);
+  if (account.login !== login || query.page !== selection.page) {
+    redirect(overviewHref(account.login, { ...query, page: selection.page }));
+  }
 
   const saved = await isAccountSaved(await readBrowserToken(), account.id).catch(() => null);
-  const start = (page - 1) * pageSize;
-  const rows = sorted.slice(start, start + pageSize);
 
   return (
     <section className={styles.overview} aria-labelledby="account-title">
@@ -87,40 +82,14 @@ export default async function AccountOverview({ params, searchParams }: PageProp
         Last checked <time dateTime={observedAt.toISOString()}>{timestamp.format(observedAt)} UTC</time>
       </p>
 
-      <h2 id="public-repositories">Public repositories</h2>
-      {rows.length === 0 ? <p>This account has no public repositories.</p> : (
-        <>
-          <p>Showing {numbers.format(start + 1)}–{numbers.format(start + rows.length)} of {numbers.format(sorted.length)}</p>
-          <div className={styles.tableRegion} role="region" aria-labelledby="public-repositories" tabIndex={0}>
-            <table className={styles.table} aria-labelledby="public-repositories">
-              <thead>
-                <tr>
-                  <th scope="col">Repository</th>
-                  <th scope="col">Stars</th>
-                  <th scope="col">Forks</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((repo) => (
-                  <tr key={repo.id.toString()}>
-                    <th scope="row">
-                      <a href={repo.htmlUrl}>{repo.name}</a>
-                      {repo.description && <span className={styles.description}>{repo.description}</span>}
-                    </th>
-                    <td>{numbers.format(repo.latestStars)}</td>
-                    <td>{numbers.format(repo.latestForks)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {pageCount > 1 && <nav className={styles.links} aria-label="Repository pages">
-            {page > 1 && <Link href={accountPath(account.login, page - 1)} prefetch={false}>Previous</Link>}
-            <span>Page {page} of {pageCount}</span>
-            {page < pageCount && <Link href={accountPath(account.login, page + 1)} prefetch={false}>Next</Link>}
-          </nav>}
-        </>
-      )}
+      <OverviewTable
+        login={account.login}
+        selection={selection}
+        hasRepositories={repositories.length > 0}
+        query={query}
+        latestDay={latestDay}
+        dateError={dateError}
+      />
     </section>
   );
 }
