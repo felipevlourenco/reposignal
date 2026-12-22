@@ -29,8 +29,8 @@ export default async function RepositoryActivity({ params, searchParams }: PageP
         {previous && <> · Previous period {previous.from} to {previous.to}</>}
         <span>Recent activity shows the latest updates across all dates.</span>
       </p>
-      <Suspense fallback={<p role="status">Loading star and fork trends…</p>}>
-        <RepositoryCounterTrends repositoryId={repository.id} range={query.range} />
+      <Suspense fallback={<p role="status">Loading repository trends…</p>}>
+        <RepositoryCounterTrends repositoryId={repository.id} range={query.range} compare={query.compare} />
       </Suspense>
       <Suspense fallback={<p role="status">Loading release downloads…</p>}>
         <RepositoryReleaseDownloads repository={repository} />

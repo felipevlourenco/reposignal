@@ -50,6 +50,25 @@ describe("overview URL controls", () => {
 });
 
 describe("repository selection", () => {
+  it("sorts release growth with incomplete and missing values last", () => {
+    const rows = [
+      repository(1, "Incomplete", 0n, 0n),
+      repository(2, "Unchanged", 0n, 0n),
+      repository(3, "Growth", 0n, 0n),
+      repository(4, "Missing", 0n, 0n),
+    ];
+    const growth = new Map([
+      [1n, { current: { kind: "incomplete" } }],
+      [2n, { current: { kind: "known", downloads: 0n } }],
+      [3n, { current: { kind: "known", downloads: 25n } }],
+    ] as const);
+    const query = parseOverviewQuery({ mode: "growth", sort: "releaseDownloads" }, now).query;
+    expect(selectOverviewRows(rows, query, undefined, undefined, growth).rows.map(({ id }) => id))
+      .toEqual([3n, 2n, 1n, 4n]);
+    expect(selectOverviewRows(rows, { ...query, dir: "asc" }, undefined, undefined, growth).rows.map(({ id }) => id))
+      .toEqual([2n, 3n, 1n, 4n]);
+  });
+
   it("sorts release downloads numerically and keeps unknown totals last", () => {
     const rows = [
       repository(1, "Unknown", 0n, 0n),

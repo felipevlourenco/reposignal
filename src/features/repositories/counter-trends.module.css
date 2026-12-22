@@ -56,3 +56,12 @@
 .values td {
   text-align: right;
 }
+
+.chartCopy {
+  color: var(--color-muted);
+  font-size: var(--font-label);
+}
+
+.values {
+  overflow-x: auto;
+}

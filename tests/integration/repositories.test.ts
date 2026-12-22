@@ -12,6 +12,7 @@ import {
 import { readAccountGrowth, readCounterSnapshots } from "../../src/features/repositories/counter-snapshots";
 import { collectRepositoryCounts } from "../../src/lib/server/sync/repository-counts";
 import { dailyCounterChanges } from "../../src/lib/metrics/repository-counts";
+import { readAccountReleaseGrowth } from "../../src/features/repositories/release-history";
 import { readAccountReleaseTotals, readLatestReleaseInventory } from "../../src/features/repositories/release-inventory";
 import { collectReleaseScan } from "../../src/lib/server/sync/releases";
 import { getRecentActivity } from "../../src/features/repositories/recent-activity";
@@ -376,6 +377,9 @@ it("reconciles paginated release totals and leaves the previous scan intact afte
       downloads: 0n, observedAt: emptyAt, versions: [],
     });
     expect((await readAccountReleaseTotals(accountId)).get(repo.id)).toEqual({ downloads: 0n, observedAt: emptyAt });
+    await collectReleaseScan(repo, new Date("2026-03-03T06:30:00Z"));
+    expect((await readAccountReleaseGrowth(accountId, { from: "2026-03-03", to: "2026-03-03" }, true)).get(repo.id))
+      .toEqual({ current: { kind: "known", downloads: 0n }, previous: { kind: "incomplete" } });
   } finally {
     getDatabase.mockRestore();
     await database.db.delete(sourceStates).where(eq(sourceStates.subjectKey, repo.id.toString()));

@@ -29,9 +29,44 @@ export type PublicRepository = {
   url: string;
 };
 
+export type RepositoryFailure =
+  | { kind: "rate-limited"; retryAt?: string }
+  | { kind: "restricted" }
+  | { kind: "unavailable" };
+
 type RepositoryResult =
   | { kind: "ready"; repository: PublicRepository }
-  | { kind: "missing" | "unavailable" };
+  | { kind: "missing" }
+  | RepositoryFailure;
+
+function repositoryFailure(error: unknown): RepositoryFailure | { kind: "missing" } {
+  const status = githubStatus(error);
+  if (status === 404) return { kind: "missing" };
+  if (status === 401 || status === 451) return { kind: "restricted" };
+  if (status !== 403 && status !== 429) return { kind: "unavailable" };
+
+  const response = error && typeof error === "object" && "response" in error ? error.response : null;
+  const headers = response && typeof response === "object" && "headers" in response &&
+    response.headers && typeof response.headers === "object"
+    ? response.headers as Record<string, string | undefined>
+    : {};
+  const exhausted = headers["x-ratelimit-remaining"] === "0";
+  const retryAfter = headers["retry-after"];
+  const message = error instanceof Error ? error.message : "";
+  if (status === 403 && !exhausted && !retryAfter && !/rate limit/i.test(message)) {
+    return { kind: "restricted" };
+  }
+
+  const now = Date.now();
+  const after = retryAfter
+    ? /^\d+$/.test(retryAfter) ? now + Number(retryAfter) * 1_000 : Date.parse(retryAfter)
+    : NaN;
+  const reset = exhausted ? Number(headers["x-ratelimit-reset"]) * 1_000 : NaN;
+  const retry = Math.max(Number.isFinite(after) ? after : 0, Number.isFinite(reset) ? reset : 0);
+  return retry > now && retry <= 8.64e15
+    ? { kind: "rate-limited", retryAt: new Date(retry).toISOString() }
+    : { kind: "rate-limited" };
+}
 
 export const getPublicRepository = cache(async (login: string, repo: string): Promise<RepositoryResult> => {
   const owner = parseGitHubLogin(login);
@@ -63,6 +98,6 @@ export const getPublicRepository = cache(async (login: string, repo: string): Pr
       },
     };
   } catch (error) {
-    return { kind: githubStatus(error) === 404 ? "missing" : "unavailable" };
+    return repositoryFailure(error);
   }
 });

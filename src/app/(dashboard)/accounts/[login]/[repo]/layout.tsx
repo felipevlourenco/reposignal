@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { accountPath } from "@/features/accounts/login";
 import { RepositoryBreadcrumb } from "@/features/repositories/repository-breadcrumb";
 import { getPublicRepository } from "@/lib/server/github/repository";
+import { RepositoryUnavailable } from "./repository-unavailable";
 import styles from "./repository.module.css";
 
 export default async function RepositoryLayout({ children, params }: LayoutProps<"/accounts/[login]/[repo]">) {
@@ -12,13 +13,7 @@ export default async function RepositoryLayout({ children, params }: LayoutProps
   if (result.kind === "missing") notFound();
 
   if (result.kind !== "ready") {
-    return (
-      <section className={styles.repository} aria-labelledby="repository-title">
-        <h1 id="repository-title">Couldn’t load the repository</h1>
-        <p role="alert">GitHub couldn’t verify this repository. Reload to try again.</p>
-        <Link href={accountPath(login)}>Back to account</Link>
-      </section>
-    );
+    return <RepositoryUnavailable owner={login} repo={repo} failure={result} />;
   }
 
   const { repository } = result;

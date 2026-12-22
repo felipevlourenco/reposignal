@@ -78,3 +78,22 @@ it("checks live repository visibility before exposing activity", async () => {
   upstream.use(http.get(root, () => HttpResponse.json({ message: "Unavailable" }, { status: 503 })));
   await expect(getPublicRepository(repository.owner, repository.name)).resolves.toEqual({ kind: "unavailable" });
 });
+
+it("reports exhausted GitHub limits with their reset time", async () => {
+  const reset = Math.floor(Date.now() / 1000) + 600;
+  upstream.use(http.get(root, () => HttpResponse.json({ message: "API rate limit exceeded" }, {
+    status: 403,
+    headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) },
+  })));
+  await expect(getPublicRepository(repository.owner, repository.name)).resolves.toEqual({
+    kind: "rate-limited", retryAt: new Date(reset * 1000).toISOString(),
+  });
+});
+
+it("distinguishes plain forbidden responses from secondary rate limits", async () => {
+  upstream.use(http.get(root, () => HttpResponse.json({ message: "Forbidden" }, { status: 403 })));
+  await expect(getPublicRepository(repository.owner, repository.name)).resolves.toEqual({ kind: "restricted" });
+
+  upstream.use(http.get(root, () => HttpResponse.json({ message: "Secondary rate limit" }, { status: 429 })));
+  await expect(getPublicRepository(repository.owner, repository.name)).resolves.toEqual({ kind: "rate-limited" });
+});

@@ -3,9 +3,12 @@ import Link from "next/link";
 import { CounterLine } from "../../components/charts/counter-line";
 import { Button } from "../../components/ui/button";
 import { DateRangeFields } from "../../components/ui/date-range-fields";
-import { datePresets, previousRange, trailingRange } from "../../lib/metrics/dates";
+import { comparisonDelta } from "../../lib/metrics/comparison";
+import { datePresets, previousRange, trailingRange, type DateRange } from "../../lib/metrics/dates";
 import { dailyCounterChanges, formatCounterChange, type CounterSnapshot, type RepositoryCounts } from "../../lib/metrics/repository-counts";
+import type { ReleaseGrowth } from "../../lib/metrics/releases";
 import type { PublicCatalog } from "../../lib/server/github/public";
+import type { ReleaseGrowthPeriods } from "../repositories/release-history";
 import type { ReleaseTotal } from "../repositories/release-inventory";
 import { repositoryPath, withRepositoryDates } from "../repositories/navigation";
 import { accountPath } from "./login";
@@ -29,6 +32,8 @@ export function OverviewTable({
   growth,
   snapshots,
   releaseTotals,
+  releaseGrowth,
+  previousGrowth,
 }: {
   login: string;
   selection: ReturnType<typeof selectOverviewRows<PublicCatalog["repositories"][number]>>;
@@ -39,9 +44,10 @@ export function OverviewTable({
   growth?: Map<bigint, RepositoryCounts> | null;
   snapshots?: Map<bigint, CounterSnapshot[]>;
   releaseTotals?: Map<bigint, ReleaseTotal> | null;
+  releaseGrowth?: Map<bigint, ReleaseGrowthPeriods> | null;
+  previousGrowth?: Map<bigint, RepositoryCounts> | null;
 }) {
   const { rows, total, page, pageCount, start } = selection;
-  const columns = query.mode === "totals" ? sortColumns : sortColumns.slice(0, 2);
   const previous = query.compare ? previousRange(query.range) : null;
 
   return (
@@ -90,7 +96,11 @@ export function OverviewTable({
       <p className={styles.caption}>{query.mode === "growth"
         ? "Net change uses the snapshot before the start date and the snapshot on the end date."
         : "Showing the latest totals. Open a repository to collect its first release snapshot."}</p>
-      {growth === null && <p className={styles.error} role="status">Growth history is unavailable. Reload to try again.</p>}
+      {growth === null && <p className={styles.error} role="status">Star and fork history is unavailable. Reload to try again.</p>}
+      {releaseGrowth === null && <p className={styles.error} role="status">Release history is unavailable. Reload to try again.</p>}
+      {query.mode === "growth" && previous && <p className={styles.caption}>
+        Star sparklines show the current period as a solid line and the previous period as a dashed line.
+      </p>}
       {rows.length === 0 ? (
         !hasRepositories ? <p>This account has no public repositories.</p> : (
           <p>
@@ -108,7 +118,7 @@ export function OverviewTable({
               <thead>
                 <tr>
                   <th scope="col">Repository</th>
-                  {columns.map(({ key, label }) => {
+                  {sortColumns.map(({ key, label }) => {
                     const active = query.sort === key;
                     const nextDir = active && query.dir === "desc" ? "asc" : "desc";
                     return (
@@ -147,7 +157,12 @@ export function OverviewTable({
                         delta={growth?.get(repo.id)}
                         snapshots={snapshots?.get(repo.id)}
                         unavailable={growth === null}
+                        previousUnavailable={previousGrowth === null}
                         range={query.range}
+                        previousRange={previous ?? undefined}
+                        previousDelta={previousGrowth?.get(repo.id)}
+                        release={releaseGrowth?.get(repo.id)}
+                        releaseUnavailable={releaseGrowth === null}
                       />
                     ) : (
                       <>
@@ -174,29 +189,79 @@ export function OverviewTable({
   );
 }
 
-function GrowthCells({ delta, snapshots, range, unavailable }: {
+function GrowthValue({ value, unavailable, incomplete }: {
+  value?: bigint;
+  unavailable?: boolean;
+  incomplete?: boolean;
+}) {
+  if (value !== undefined) return formatCounterChange(value);
+  if (unavailable) return "Unavailable";
+  return incomplete ? "Incomplete history" : "No history";
+}
+
+function PeriodComparison({ current, previous, unavailable, incomplete }: {
+  current?: bigint;
+  previous?: bigint;
+  unavailable?: boolean;
+  incomplete?: boolean;
+}) {
+  const change = comparisonDelta(current ?? null, previous ?? null);
+  return (
+    <div className={styles.description}>
+      <div>Previous: <GrowthValue value={previous} unavailable={unavailable} incomplete={incomplete} /></div>
+      {change !== null && <div>vs. previous: {formatCounterChange(change)}</div>}
+    </div>
+  );
+}
+
+function releaseChangeValue(change: ReleaseGrowth | undefined) {
+  return change?.kind === "known" ? change.downloads : undefined;
+}
+
+function starPoints(snapshots: CounterSnapshot[], range: DateRange) {
+  return dailyCounterChanges(snapshots, range).map(({ day, delta }) => ({
+    day, value: delta?.stars.toString() ?? null,
+  }));
+}
+
+function GrowthCells({ delta, snapshots, range, unavailable, previousUnavailable, previousRange,
+  previousDelta, release, releaseUnavailable }: {
   delta?: RepositoryCounts;
   snapshots?: CounterSnapshot[];
-  range: OverviewQuery["range"];
+  range: DateRange;
   unavailable: boolean;
+  previousUnavailable: boolean;
+  previousRange?: DateRange;
+  previousDelta?: RepositoryCounts;
+  release?: ReleaseGrowthPeriods;
+  releaseUnavailable: boolean;
 }) {
-  const empty = unavailable ? "Unavailable" : "No history";
-  const points = snapshots
-    ? dailyCounterChanges(snapshots, range).map(({ day, delta }) => ({
-        day, value: delta?.stars.toString() ?? null,
-      }))
-    : [];
+  const points = snapshots ? starPoints(snapshots, range) : [];
+  const priorPoints = previousRange && snapshots && starPoints(snapshots, previousRange);
   const observed = points.filter(({ value }) => value !== null).length;
+  const priorObserved = priorPoints?.filter(({ value }) => value !== null).length ?? 0;
+  const downloads = releaseChangeValue(release?.current);
 
   return (
     <>
       <td>
-        {delta ? formatCounterChange(delta.stars) : empty}
-        {observed > 0 && <CounterLine points={points} metric="stars" compact
-          summary={`Daily net star change. Observed ${observed} of ${points.length} days.`}
+        <GrowthValue value={delta?.stars} unavailable={unavailable} />
+        {previousRange && <PeriodComparison current={delta?.stars} previous={previousDelta?.stars} unavailable={previousUnavailable} />}
+        {observed + priorObserved > 0 && <CounterLine points={points} previous={priorPoints} metric="stars" compact
+          summary={`Daily net star change. Observed ${observed} of ${points.length} days.${priorPoints
+            ? ` Previous period: ${priorObserved} of ${priorPoints.length} days.` : ""}`}
         />}
       </td>
-      <td>{delta ? formatCounterChange(delta.forks) : empty}</td>
+      <td>
+        <GrowthValue value={delta?.forks} unavailable={unavailable} />
+        {previousRange && <PeriodComparison current={delta?.forks} previous={previousDelta?.forks} unavailable={previousUnavailable} />}
+      </td>
+      <td>
+        <GrowthValue value={downloads} unavailable={releaseUnavailable} incomplete={release?.current.kind === "incomplete"} />
+        {previousRange && <PeriodComparison current={downloads} previous={releaseChangeValue(release?.previous)}
+          unavailable={releaseUnavailable} incomplete={release?.previous?.kind === "incomplete"}
+        />}
+      </td>
     </>
   );
 }

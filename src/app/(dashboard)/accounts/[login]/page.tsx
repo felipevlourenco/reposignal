@@ -7,8 +7,10 @@ import { OverviewTable } from "@/features/accounts/overview-table";
 import { SavedAccountForm } from "@/features/accounts/saved-account-form";
 import { isAccountSaved } from "@/features/accounts/saved-accounts";
 import { readAccountGrowth, readCounterSnapshots } from "@/features/repositories/counter-snapshots";
+import { readAccountReleaseGrowth } from "@/features/repositories/release-history";
 import { readAccountReleaseTotals } from "@/features/repositories/release-inventory";
 import { readBrowserToken } from "@/lib/server/sessions/browser";
+import { previousRange } from "@/lib/metrics/dates";
 import styles from "./overview.module.css";
 
 const timestamp = new Intl.DateTimeFormat("en-US", {
@@ -44,11 +46,14 @@ export default async function AccountOverview({ params, searchParams }: PageProp
   }
 
   const { account, repositories, observedAt } = result.catalog;
-  const [growth, releaseTotals] = await Promise.all([
+  const previous = query.mode === "growth" && query.compare ? previousRange(query.range) : undefined;
+  const [growth, releaseTotals, releaseGrowth, previousGrowth] = await Promise.all([
     query.mode === "growth" ? readAccountGrowth(account.id, query.range).catch(() => null) : undefined,
     query.mode === "totals" ? readAccountReleaseTotals(account.id).catch(() => null) : undefined,
+    query.mode === "growth" ? readAccountReleaseGrowth(account.id, query.range, query.compare).catch(() => null) : undefined,
+    previous ? readAccountGrowth(account.id, previous).catch(() => null) : undefined,
   ]);
-  const selection = selectOverviewRows(repositories, query, growth, releaseTotals);
+  const selection = selectOverviewRows(repositories, query, growth, releaseTotals, releaseGrowth);
   if (account.login !== login || query.page !== selection.page) {
     redirect(overviewHref(account.login, { ...query, page: selection.page }));
   }
@@ -57,7 +62,7 @@ export default async function AccountOverview({ params, searchParams }: PageProp
   const [saved, snapshots] = await Promise.all([
     isAccountSaved(token, account.id).catch(() => null),
     query.mode === "growth"
-      ? readCounterSnapshots(selection.rows.map(({ id }) => id), query.range).catch(() => undefined)
+      ? readCounterSnapshots(selection.rows.map(({ id }) => id), { from: previous?.from ?? query.range.from, to: query.range.to }).catch(() => undefined)
       : undefined,
   ]);
 
@@ -104,6 +109,8 @@ export default async function AccountOverview({ params, searchParams }: PageProp
         growth={growth}
         snapshots={snapshots}
         releaseTotals={releaseTotals}
+        releaseGrowth={releaseGrowth}
+        previousGrowth={previousGrowth}
       />
     </section>
   );
