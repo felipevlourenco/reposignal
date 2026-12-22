@@ -85,3 +85,21 @@
 .databaseValue[data-state="unavailable"] {
   color: var(--color-error);
 }
+
+.lookupForm {
+  display: grid;
+  gap: var(--space-12);
+  max-width: 34rem;
+  margin-block-start: var(--space-24);
+}
+
+@media (min-width: 36rem) {
+  .lookupForm {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .lookupForm button {
+    margin-block-start: calc(var(--font-label) * 1.5 + var(--space-4));
+  }
+}

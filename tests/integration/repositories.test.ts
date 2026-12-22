@@ -1,9 +1,13 @@
 import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { http, HttpResponse } from "msw";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { getPublicCatalog } from "../../src/features/accounts/catalog";
+import * as dbClient from "../../src/lib/server/db/client";
 import { createDatabase } from "../../src/lib/server/db/client";
-import { githubAccounts, repositories } from "../../src/lib/server/db/schema";
+import { githubAccounts, repositories, sourceStates } from "../../src/lib/server/db/schema";
 import { readDatabaseUrl } from "../../src/lib/server/env";
+import { upstream } from "./setup";
 
 let database: ReturnType<typeof createDatabase>;
 
@@ -64,4 +68,64 @@ it("stores and retrieves a normalized repository with its account", async () => 
     // Roll back fixture rows even on a passing test.
     tx.rollback();
   })).rejects.toBeInstanceOf(TransactionRollbackError);
+});
+
+it("keeps the previous complete catalog when a refresh fails after page one", async () => {
+  const accountId = 501n;
+  const repoId = 601;
+  const login = "catalog-cache-fixture";
+  const listUrl = `https://api.github.com/users/${login}/repos`;
+  const fixture = {
+    id: repoId,
+    name: "original-repo",
+    owner: { id: Number(accountId) },
+    private: false,
+    description: null,
+    language: null,
+    fork: false,
+    archived: false,
+    stargazers_count: 7,
+    forks_count: 0,
+  };
+  const getDatabase = vi.spyOn(dbClient, "getDatabase").mockReturnValue(database.db);
+
+  let listRequests = 0;
+  let refreshing = false;
+  upstream.use(
+    http.get(`https://api.github.com/users/${login}`, () =>
+      HttpResponse.json({ id: Number(accountId), login, type: "User" })),
+    http.get(listUrl, ({ request }) => {
+      listRequests += 1;
+      if (!refreshing) return HttpResponse.json([fixture]);
+      if (new URL(request.url).searchParams.get("page") === "2") {
+        return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return HttpResponse.json([{ ...fixture, stargazers_count: 99 }], {
+        headers: { Link: `<${listUrl}?page=2>; rel="next"` },
+      });
+    }),
+  );
+
+  try {
+    await expect(getPublicCatalog(login)).resolves.toMatchObject({ kind: "ready", stale: false });
+    await expect(getPublicCatalog(login)).resolves.toMatchObject({ kind: "ready", stale: false });
+    expect(listRequests).toBe(1);
+
+    await database.db.update(sourceStates)
+      .set({ lastSuccessAt: new Date(Date.now() - 6 * 60_000) })
+      .where(eq(sourceStates.subjectKey, accountId.toString()));
+    refreshing = true;
+
+    await expect(getPublicCatalog(login)).resolves.toMatchObject({
+      kind: "ready",
+      stale: true,
+      catalog: { repositories: [{ name: "original-repo", latestStars: 7n }] },
+    });
+    expect(listRequests).toBe(3);
+  } finally {
+    getDatabase.mockRestore();
+    await database.db.delete(sourceStates).where(eq(sourceStates.subjectKey, accountId.toString()));
+    await database.db.delete(repositories).where(eq(repositories.accountId, accountId));
+    await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
+  }
 });
