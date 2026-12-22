@@ -21,7 +21,7 @@ export async function listRepositoryPackages(repositoryId: bigint, token?: strin
   const session = await findBrowserSession(db, token, new Date());
   if (!session) return [];
 
-  return db.select({ id: npmPackages.id, name: npmPackages.name, lastSuccess: sourceStates.lastSuccessAt })
+  return db.select({ id: npmPackages.id, name: npmPackages.name, lastSuccess: sourceStates.lastSuccessAt, status: sourceStates.status })
     .from(repoPackageLinks)
     .innerJoin(npmPackages, eq(npmPackages.id, repoPackageLinks.packageId))
     .leftJoin(sourceStates, and(eq(sourceStates.source, "npm"), eq(sourceStates.subjectKey, sql`${npmPackages.id}::text`)))

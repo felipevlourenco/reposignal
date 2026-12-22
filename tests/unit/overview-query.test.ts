@@ -50,6 +50,25 @@ describe("overview URL controls", () => {
 });
 
 describe("repository selection", () => {
+  it("uses only complete npm totals and growth for ranking", () => {
+    const rows = [
+      repository(1, "Complete", 0n, 0n),
+      repository(2, "Partial", 0n, 0n),
+      repository(3, "Measured zero", 0n, 0n),
+    ];
+    const coverage = (downloads: bigint, observedDays: number) => ({ downloads, observedDays, expectedDays: 2 });
+    const npm = new Map([
+      [1n, { current: coverage(10n, 2), previous: coverage(14n, 2) }],
+      [2n, { current: coverage(100n, 1), previous: coverage(1n, 2) }],
+      [3n, { current: coverage(0n, 2), previous: coverage(0n, 2) }],
+    ]);
+    const query = parseOverviewQuery({ sort: "npmDownloads" }, now).query;
+    expect(selectOverviewRows(rows, query, undefined, undefined, undefined, npm).rows.map(({ id }) => id))
+      .toEqual([1n, 3n, 2n]);
+    expect(selectOverviewRows(rows, { ...query, mode: "growth" }, undefined, undefined, undefined, npm).rows.map(({ id }) => id))
+      .toEqual([3n, 1n, 2n]);
+  });
+
   it("sorts release growth with incomplete and missing values last", () => {
     const rows = [
       repository(1, "Incomplete", 0n, 0n),

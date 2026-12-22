@@ -79,3 +79,77 @@
   overflow: hidden;
   white-space: nowrap;
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  align-items: flex-start;
+}
+
+.downloadControls {
+  display: grid;
+  gap: var(--space-12);
+  margin-block-start: var(--space-24);
+}
+
+.filters {
+  display: grid;
+  gap: var(--space-12);
+  max-inline-size: 34rem;
+}
+
+.choose {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  font-size: var(--font-label);
+}
+
+.choose select {
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  padding: var(--space-8);
+  border: 1px solid var(--color-control-outline);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.downloadControls a[aria-current] {
+  font-weight: 700;
+}
+
+.downloads {
+  min-inline-size: 0;
+  padding: var(--space-16);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.downloads h3 {
+  margin: 0 0 var(--space-12);
+  overflow-wrap: anywhere;
+}
+
+.values {
+  margin-block-start: var(--space-12);
+  overflow-x: auto;
+}
+
+.values summary {
+  cursor: pointer;
+}
+
+.values table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.values :is(th, td) {
+  padding: var(--space-8) var(--space-12);
+  border-block-end: 1px solid var(--color-border);
+  text-align: left;
+}

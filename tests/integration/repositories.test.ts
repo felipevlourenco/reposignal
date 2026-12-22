@@ -18,11 +18,14 @@ import { collectReleaseScan } from "../../src/lib/server/sync/releases";
 import {
   linkNpmPackage, listLinkedNpmPackages, listRepositoryPackages, unlinkNpmPackage,
 } from "../../src/features/packages/linked-packages";
+import { readAccountNpmHistory, readPackageDownloads } from "../../src/features/packages/download-history";
+import { npmBuckets, npmGrowth } from "../../src/lib/metrics/npm";
+import { collectNpmDownloads } from "../../src/lib/server/sync/npm";
 import { getRecentActivity } from "../../src/features/repositories/recent-activity";
 import { getPublicCatalog } from "../../src/features/accounts/catalog";
 import * as dbClient from "../../src/lib/server/db/client";
 import { createDatabase } from "../../src/lib/server/db/client";
-import { browserSessions, githubAccounts, npmPackages, recentActivityCache, repoDailySnapshots, repositories, sourceStates, workspaces } from "../../src/lib/server/db/schema";
+import { browserSessions, githubAccounts, npmPackages, recentActivityCache, repoDailySnapshots, repoPackageLinks, repositories, sourceStates, workspaces } from "../../src/lib/server/db/schema";
 import { readDatabaseUrl } from "../../src/lib/server/env";
 import { upstream } from "./setup";
 
@@ -456,6 +459,93 @@ it("links and unlinks scoped and unscoped npm packages only in the current works
       }
     }
     await database.db.delete(repositories).where(eq(repositories.id, repo.id));
+    await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
+  }
+});
+
+it("collects, corrects and rolls up explicit daily npm observations for two linked packages", async () => {
+  const accountId = 1401n;
+  const repoId = 1402n;
+  let workspaceId: string | undefined;
+  let correction = false;
+  let failure = false;
+  const packages: { id: string; name: string }[] = [];
+  const getDatabase = vi.spyOn(dbClient, "getDatabase").mockReturnValue(database.db);
+  const range = { from: "2026-03-02", to: "2026-03-08" };
+
+  try {
+    await database.db.insert(githubAccounts).values({ id: accountId, login: "npm-history-fixture", kind: "user" });
+    await database.db.insert(repositories).values({
+      id: repoId, accountId, name: "tintora", htmlUrl: "https://github.com/npm-history-fixture/tintora",
+      isFork: false, isArchived: false, publicAvailable: true,
+      latestStars: 0n, latestForks: 0n, observedAt: new Date(),
+    });
+    const owner = await saveAccountForBrowser(accountId, undefined, new Date());
+    if ("error" in owner) throw new Error(owner.error);
+    workspaceId = owner.session.workspaceId;
+    packages.push(...await database.db.insert(npmPackages).values([
+      { name: "npm-history-first" }, { name: "@sample/npm-history-second" },
+    ]).returning());
+    await database.db.insert(repoPackageLinks).values(packages.map(({ id }) =>
+      ({ workspaceId: owner.session.workspaceId, repositoryId: repoId, packageId: id })));
+
+    upstream.use(http.get("https://api.npmjs.org/downloads/range/:span/:name", ({ params }) => {
+      if (failure) return HttpResponse.json({ error: "Unavailable" }, { status: 503 });
+      if (correction) {
+        expect(params.span).toBe("2026-03-04:2026-03-10");
+        return HttpResponse.json({ package: params.name, downloads: [{ day: "2026-03-05", downloads: 14 }] });
+      }
+
+      expect(params.span).toBe("2025-12-10:2026-03-09");
+      const scoped = String(params.name).startsWith("@");
+      const current = scoped ? [2, 3, 4, 5, 6, 7, 8] : [1, 2, 0, 4, 5, 6, 7];
+      return HttpResponse.json({ package: params.name, downloads: [
+        ...["2026-02-23", "2026-02-24", "2026-02-25", "2026-02-26", "2026-02-27", "2026-02-28", "2026-03-01"]
+          .map((day) => ({ day, downloads: scoped ? 2 : 1 })),
+        ...current.map((downloads, index) => ({ day: `2026-03-0${index + 2}`, downloads })),
+      ] });
+    }));
+
+    for (const pkg of packages) {
+      await expect(collectNpmDownloads(pkg, new Date("2026-03-10T12:00:00Z"))).resolves.toBe("recorded");
+    }
+    const byPackage = await readPackageDownloads(packages.map(({ id }) => id), range);
+    const first = byPackage.get(packages[0].id) ?? [];
+    expect(npmBuckets(first, range, "daily", false)[2].current.downloads).toBe(0n);
+    expect(npmBuckets(first, range, "weekly", false)[0].current).toMatchObject({
+      downloads: 25n, observedDays: 7, expectedDays: 7,
+    });
+    const rollup = (await readAccountNpmHistory(accountId, range, true, owner.session.token)).get(repoId);
+    expect(rollup).toEqual({
+      current: { downloads: 60n, observedDays: 14, expectedDays: 14 },
+      previous: { downloads: 21n, observedDays: 14, expectedDays: 14 },
+    });
+    if (!rollup) throw new Error("Missing rollup");
+    expect(npmGrowth(rollup.current, rollup.previous)).toBe(39n);
+    expect(await readAccountNpmHistory(accountId, range, false)).toEqual(new Map());
+
+    correction = true;
+    await expect(collectNpmDownloads(packages[0], new Date("2026-03-11T12:00:00Z"))).resolves.toBe("recorded");
+    const partial = { ...range, to: "2026-03-09" };
+    expect((await readAccountNpmHistory(accountId, partial, false, owner.session.token)).get(repoId)?.current)
+      .toEqual({ downloads: 70n, observedDays: 14, expectedDays: 16 });
+
+    failure = true;
+    await expect(collectNpmDownloads(packages[0], new Date("2026-03-12T12:00:00Z"))).resolves.toBe("failed");
+    const linked = await listRepositoryPackages(repoId, owner.session.token);
+    expect(linked.find(({ id }) => id === packages[0].id)).toMatchObject({
+      status: "failed", lastSuccess: new Date("2026-03-11T12:00:00Z"),
+    });
+    expect((await readAccountNpmHistory(accountId, range, false, owner.session.token)).get(repoId)?.current.downloads).toBe(70n);
+  } finally {
+    getDatabase.mockRestore();
+    if (workspaceId) await database.db.delete(workspaces).where(eq(workspaces.id, workspaceId));
+    for (const { id } of packages) {
+      await database.db.delete(sourceStates).where(and(eq(sourceStates.source, "npm"), eq(sourceStates.subjectKey, id)));
+      await database.pool.query("delete from npm_daily_downloads where package_id = $1", [id]);
+      await database.db.delete(npmPackages).where(eq(npmPackages.id, id));
+    }
+    await database.db.delete(repositories).where(eq(repositories.id, repoId));
     await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
   }
 });

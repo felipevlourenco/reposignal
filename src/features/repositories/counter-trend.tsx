@@ -12,13 +12,14 @@ export type MetricPeriod = {
   emptyLabel: string;
 };
 
-export type Trends = Record<CounterMetric, { current: MetricPeriod; previous?: MetricPeriod }>;
+type RepositoryMetric = Exclude<CounterMetric, "npm downloads">;
+export type Trends = Record<RepositoryMetric, { current: MetricPeriod; previous?: MetricPeriod }>;
 
 function signed(value: string) {
   return formatCounterChange(BigInt(value));
 }
 
-function periodLabel(period: MetricPeriod, metric: CounterMetric) {
+function periodLabel(period: MetricPeriod, metric: RepositoryMetric) {
   return period.value === null ? period.emptyLabel : `${signed(period.value)} net ${metric}`;
 }
 
@@ -27,7 +28,7 @@ function pointLabel(point: CounterPoint) {
 }
 
 export function CounterTrend({ trends }: { trends: Trends }) {
-  const [metric, setMetric] = useState<CounterMetric>("stars");
+  const [metric, setMetric] = useState<RepositoryMetric>("stars");
   const { current, previous } = trends[metric];
   const count = (points: CounterPoint[]) => points.filter(({ value }) => value !== null).length;
   const observed = count(current.points);

@@ -18,9 +18,13 @@ export async function checkPublicPackage(name: string) {
     throw new Error("npm Downloads API is unavailable.");
   }
 
+  return isPublishedNpmPackage(name, options.signal);
+}
+
+export async function isPublishedNpmPackage(name: string, signal = AbortSignal.timeout(8_000)) {
   // The public registry confirms that a package is currently published, even with no stats.
-  const registry = await fetch(`https://registry.npmjs.org/${encoded}`, {
-    ...options,
+  const registry = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`, {
+    signal, cache: "no-store", redirect: "error",
     headers: { Accept: "application/vnd.npm.install-v1+json" },
   });
   if (registry.status === 404 || registry.status === 410) return false;

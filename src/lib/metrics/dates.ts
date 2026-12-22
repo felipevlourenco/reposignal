@@ -14,13 +14,13 @@ export function trailingRange(days: number, to: string): DateRange {
   return { from: shiftUtcDay(to, 1 - days), to };
 }
 
-function isUtcDay(value: unknown): value is string {
+export function isUtcDay(value: unknown): value is string {
   if (typeof value !== "string" || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
   const time = Date.parse(value);
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
-function inclusiveDays({ from, to }: DateRange) {
+export function inclusiveDays({ from, to }: DateRange) {
   return (Date.parse(to) - Date.parse(from)) / dayMs + 1;
 }
 

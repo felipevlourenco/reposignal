@@ -5,9 +5,12 @@ import { Button } from "../../components/ui/button";
 import { DateRangeFields } from "../../components/ui/date-range-fields";
 import { comparisonDelta } from "../../lib/metrics/comparison";
 import { datePresets, previousRange, trailingRange, type DateRange } from "../../lib/metrics/dates";
+import { npmGrowth } from "../../lib/metrics/npm";
 import { dailyCounterChanges, formatCounterChange, type CounterSnapshot, type RepositoryCounts } from "../../lib/metrics/repository-counts";
 import type { ReleaseGrowth } from "../../lib/metrics/releases";
 import type { PublicCatalog } from "../../lib/server/github/public";
+import type { AccountNpmHistory } from "../packages/download-history";
+import { NpmCoverageValue } from "../packages/package-downloads";
 import type { ReleaseGrowthPeriods } from "../repositories/release-history";
 import type { ReleaseTotal } from "../repositories/release-inventory";
 import { repositoryPath, withRepositoryDates } from "../repositories/navigation";
@@ -20,6 +23,7 @@ const sortColumns = [
   { key: "stars", label: "Stars" },
   { key: "forks", label: "Forks" },
   { key: "releaseDownloads", label: "Release downloads" },
+  { key: "npmDownloads", label: "npm downloads" },
 ] as const;
 
 export function OverviewTable({
@@ -34,6 +38,7 @@ export function OverviewTable({
   releaseTotals,
   releaseGrowth,
   previousGrowth,
+  npmHistory,
 }: {
   login: string;
   selection: ReturnType<typeof selectOverviewRows<PublicCatalog["repositories"][number]>>;
@@ -46,6 +51,7 @@ export function OverviewTable({
   releaseTotals?: Map<bigint, ReleaseTotal> | null;
   releaseGrowth?: Map<bigint, ReleaseGrowthPeriods> | null;
   previousGrowth?: Map<bigint, RepositoryCounts> | null;
+  npmHistory: Map<bigint, AccountNpmHistory> | null;
 }) {
   const { rows, total, page, pageCount, start } = selection;
   const previous = query.compare ? previousRange(query.range) : null;
@@ -95,7 +101,7 @@ export function OverviewTable({
       </Form>
       <p className={styles.caption}>{query.mode === "growth"
         ? "Net change uses the snapshot before the start date and the snapshot on the end date."
-        : "Showing the latest totals. Open a repository to collect its first release snapshot."}</p>
+        : "Stars, forks, and release downloads show the latest totals. npm downloads use the selected dates."}</p>
       {growth === null && <p className={styles.error} role="status">Star and fork history is unavailable. Reload to try again.</p>}
       {releaseGrowth === null && <p className={styles.error} role="status">Release history is unavailable. Reload to try again.</p>}
       {query.mode === "growth" && previous && <p className={styles.caption}>
@@ -173,6 +179,9 @@ export function OverviewTable({
                         </td>
                       </>
                     )}
+                    <td>
+                      <NpmTotalCell history={npmHistory?.get(repo.id)} unavailable={npmHistory === null} query={query} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -274,6 +283,31 @@ function ReleaseTotalCell({ value, unavailable }: { value?: ReleaseTotal; unavai
     <>
       {numbers.format(value.downloads)}
       <time className={styles.description} dateTime={value.observedAt.toISOString()}>{day} UTC</time>
+    </>
+  );
+}
+
+function NpmTotalCell({ history, unavailable, query }: {
+  history?: AccountNpmHistory;
+  unavailable: boolean;
+  query: OverviewQuery;
+}) {
+  if (unavailable) return "Unavailable";
+  if (!history) return "No packages linked";
+  const { current, previous } = history;
+  const change = npmGrowth(current, previous);
+  return (
+    <>
+      {query.mode === "totals"
+        ? <NpmCoverageValue coverage={current} unit="package-days" />
+        : change !== null ? formatCounterChange(change) : current.downloads === null && previous?.downloads == null
+          ? "No history" : "Incomplete history"}
+      {query.compare && previous && (
+        <div className={styles.description}>
+          {query.mode === "growth" && <div>Current: <NpmCoverageValue coverage={current} unit="package-days" /></div>}
+          Previous: <NpmCoverageValue coverage={previous} unit="package-days" />
+        </div>
+      )}
     </>
   );
 }

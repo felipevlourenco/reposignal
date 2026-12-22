@@ -212,3 +212,13 @@ export const repoPackageLinks = pgTable("repo_package_links", {
   index("repo_package_links_repository_idx").on(table.repositoryId),
   index("repo_package_links_package_idx").on(table.packageId),
 ]);
+
+export const npmDailyDownloads = pgTable("npm_daily_downloads", {
+  packageId: uuid("package_id").notNull().references(() => npmPackages.id),
+  day: date("day").notNull(),
+  downloads: bigint("downloads", { mode: "bigint" }).notNull(),
+  observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.packageId, table.day] }),
+  check("npm_daily_downloads_nonnegative", sql`${table.downloads} >= 0`),
+]);

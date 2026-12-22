@@ -3,15 +3,22 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
+import { collectNpmDownloads } from "../../lib/server/sync/npm";
 import { getPublicRepository } from "../../lib/server/github/repository";
 import { readBrowserToken, writeBrowserToken } from "../../lib/server/sessions/browser";
 import { consumeWorkspaceMutationRequest, getMutationRequest } from "../../lib/server/sessions/mutation-request";
+import { accountPath } from "../accounts/login";
 import { repositoryPath } from "../repositories/navigation";
-import { linkNpmPackage, unlinkNpmPackage } from "./linked-packages";
+import { linkNpmPackage, listRepositoryPackages, unlinkNpmPackage } from "./linked-packages";
 import { parsePackageName } from "./package-name";
 
 type LinkState = { error: string | null; input: string };
-type UnlinkState = { error: string | null };
+type PackageActionState = { error: string | null };
+
+function revalidatePackageViews(owner: string, repo: string) {
+  revalidatePath(`${repositoryPath(owner, repo)}/packages`);
+  revalidatePath(accountPath(owner));
+}
 
 async function prepareMutation(owner: string, repo: string) {
   const request = getMutationRequest(await headers(), process.env.VERCEL === "1");
@@ -47,14 +54,14 @@ export async function linkRepositoryPackage(
     if ("error" in result) return { input: displayedInput, error: result.error };
 
     await writeBrowserToken(result.session.token, result.session.expiresAt, secure);
-    revalidatePath(`${repositoryPath(repository.owner, repository.name)}/packages`);
+    revalidatePackageViews(repository.owner, repository.name);
     return { input: "", error: null };
   } catch {
     return { input: displayedInput, error: "Couldn’t link this package. Try again." };
   }
 }
 
-export async function unlinkRepositoryPackage(owner: string, repo: string, id: string): Promise<UnlinkState> {
+export async function unlinkRepositoryPackage(owner: string, repo: string, id: string): Promise<PackageActionState> {
   if (!z.uuid().safeParse(id).success) return { error: "Choose a valid package." };
 
   try {
@@ -63,9 +70,28 @@ export async function unlinkRepositoryPackage(owner: string, repo: string, id: s
 
     const { repository, token } = mutation;
     await unlinkNpmPackage(repository.id, id, token);
-    revalidatePath(`${repositoryPath(repository.owner, repository.name)}/packages`);
+    revalidatePackageViews(repository.owner, repository.name);
     return { error: null };
   } catch {
     return { error: "Couldn’t unlink this package. Try again." };
+  }
+}
+
+export async function syncRepositoryPackage(owner: string, repo: string, id: string): Promise<PackageActionState> {
+  if (!z.uuid().safeParse(id).success) return { error: "Choose a valid package." };
+
+  try {
+    const mutation = await prepareMutation(owner, repo);
+    if (mutation.kind === "error") return { error: mutation.message };
+
+    const { repository, token } = mutation;
+    const pkg = (await listRepositoryPackages(repository.id, token)).find((candidate) => candidate.id === id);
+    if (!pkg) return { error: "Link this package before syncing its downloads." };
+
+    const outcome = await collectNpmDownloads(pkg);
+    revalidatePackageViews(repository.owner, repository.name);
+    return { error: outcome === "failed" ? "npm couldn’t sync downloads. Try again later." : null };
+  } catch {
+    return { error: "Couldn’t sync downloads. Try again." };
   }
 }

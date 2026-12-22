@@ -6,6 +6,7 @@ import { overviewHref, parseOverviewQuery, selectOverviewRows } from "@/features
 import { OverviewTable } from "@/features/accounts/overview-table";
 import { SavedAccountForm } from "@/features/accounts/saved-account-form";
 import { isAccountSaved } from "@/features/accounts/saved-accounts";
+import { readAccountNpmHistory } from "@/features/packages/download-history";
 import { readAccountGrowth, readCounterSnapshots } from "@/features/repositories/counter-snapshots";
 import { readAccountReleaseGrowth } from "@/features/repositories/release-history";
 import { readAccountReleaseTotals } from "@/features/repositories/release-inventory";
@@ -47,18 +48,19 @@ export default async function AccountOverview({ params, searchParams }: PageProp
 
   const { account, repositories, observedAt } = result.catalog;
   const previous = query.mode === "growth" && query.compare ? previousRange(query.range) : undefined;
-  const [growth, releaseTotals, releaseGrowth, previousGrowth] = await Promise.all([
+  const token = await readBrowserToken();
+  const [growth, releaseTotals, releaseGrowth, previousGrowth, npmHistory] = await Promise.all([
     query.mode === "growth" ? readAccountGrowth(account.id, query.range).catch(() => null) : undefined,
     query.mode === "totals" ? readAccountReleaseTotals(account.id).catch(() => null) : undefined,
     query.mode === "growth" ? readAccountReleaseGrowth(account.id, query.range, query.compare).catch(() => null) : undefined,
     previous ? readAccountGrowth(account.id, previous).catch(() => null) : undefined,
+    readAccountNpmHistory(account.id, query.range, query.compare || query.mode === "growth", token).catch(() => null),
   ]);
-  const selection = selectOverviewRows(repositories, query, growth, releaseTotals, releaseGrowth);
+  const selection = selectOverviewRows(repositories, query, growth, releaseTotals, releaseGrowth, npmHistory);
   if (account.login !== login || query.page !== selection.page) {
     redirect(overviewHref(account.login, { ...query, page: selection.page }));
   }
 
-  const token = await readBrowserToken();
   const [saved, snapshots] = await Promise.all([
     isAccountSaved(token, account.id).catch(() => null),
     query.mode === "growth"
@@ -111,6 +113,7 @@ export default async function AccountOverview({ params, searchParams }: PageProp
         releaseTotals={releaseTotals}
         releaseGrowth={releaseGrowth}
         previousGrowth={previousGrowth}
+        npmHistory={npmHistory}
       />
     </section>
   );

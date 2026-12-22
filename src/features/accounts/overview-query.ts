@@ -1,10 +1,12 @@
 import { latestCompletedDay, parseDateRange, trailingRange, type DateRange } from "../../lib/metrics/dates";
+import { completeNpmTotal, npmGrowth } from "../../lib/metrics/npm";
+import type { AccountNpmHistory } from "../packages/download-history";
 import type { ReleaseGrowth } from "../../lib/metrics/releases";
 import type { RepositoryCounts } from "../../lib/metrics/repository-counts";
 import { accountPath } from "./login";
 
 type QueryParams = Record<string, string | string[] | undefined>;
-type Sort = "name" | "stars" | "forks" | "releaseDownloads";
+type Sort = "name" | "stars" | "forks" | "releaseDownloads" | "npmDownloads";
 
 export type OverviewQuery = {
   mode: "totals" | "growth";
@@ -20,7 +22,7 @@ export type OverviewQuery = {
 export function parseOverviewQuery(params: QueryParams, now = new Date()) {
   const latestDay = latestCompletedDay(now);
   const mode = params.mode === "growth" ? "growth" : "totals";
-  const sort = params.sort === "stars" || params.sort === "forks" || params.sort === "releaseDownloads"
+  const sort = params.sort === "stars" || params.sort === "forks" || params.sort === "releaseDownloads" || params.sort === "npmDownloads"
     ? params.sort
     : "name";
   const parsedPage = typeof params.page === "string" && /^[1-9]\d*$/.test(params.page)
@@ -74,10 +76,18 @@ export function selectOverviewRows<T extends OverviewRow>(
   growth?: ReadonlyMap<bigint, RepositoryCounts> | null,
   releaseTotals?: ReadonlyMap<bigint, { downloads: bigint }> | null,
   releaseGrowth?: ReadonlyMap<bigint, { current: ReleaseGrowth }> | null,
+  npmHistory?: ReadonlyMap<bigint, AccountNpmHistory> | null,
 ) {
   const { mode, sort, dir, hideForks, hideArchived } = query;
 
   function value(row: T, metric: Exclude<Sort, "name">) {
+    if (metric === "npmDownloads") {
+      const rowHistory = npmHistory?.get(row.id);
+      if (!rowHistory) return undefined;
+      return (mode === "totals"
+        ? completeNpmTotal(rowHistory.current)
+        : npmGrowth(rowHistory.current, rowHistory.previous)) ?? undefined;
+    }
     if (metric === "releaseDownloads") {
       if (mode === "totals") return releaseTotals?.get(row.id)?.downloads;
       const change = releaseGrowth?.get(row.id)?.current;
