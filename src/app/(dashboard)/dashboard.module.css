@@ -56,3 +56,32 @@
 .skipLink:focus {
   transform: none;
 }
+
+.databaseStatus {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-block-start: var(--space-24);
+  padding: var(--space-8) var(--space-12);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  font-size: var(--font-label);
+}
+
+.databaseLabel {
+  font-weight: 600;
+}
+
+.databaseValue {
+  color: var(--color-muted);
+}
+
+.databaseValue[data-state="connected"] {
+  color: var(--color-success);
+}
+
+.databaseValue[data-state="unavailable"] {
+  color: var(--color-error);
+}
