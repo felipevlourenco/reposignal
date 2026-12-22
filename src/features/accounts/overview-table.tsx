@@ -4,6 +4,7 @@ import { Button } from "../../components/ui/button";
 import { DateRangeFields } from "../../components/ui/date-range-fields";
 import { datePresets, previousRange, trailingRange } from "../../lib/metrics/dates";
 import type { PublicCatalog } from "../../lib/server/github/public";
+import { repositoryPath, withRepositoryDates } from "../repositories/navigation";
 import { accountPath } from "./login";
 import { overviewHref, type selectOverviewRows, type OverviewQuery } from "./overview-query";
 import styles from "./overview-table.module.css";
@@ -106,7 +107,9 @@ export function OverviewTable({
                 {rows.map((repo) => (
                   <tr key={repo.id.toString()}>
                     <th scope="row">
-                      <a href={repo.htmlUrl}>{repo.name}</a>
+                      <Link href={withRepositoryDates(repositoryPath(login, repo.name), query)} prefetch={false}>
+                        {repo.name}
+                      </Link>
                       {(repo.isFork || repo.isArchived) && (
                         <span className={styles.repoFlags}>
                           {repo.isFork && <span>Fork</span>}

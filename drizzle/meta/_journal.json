@@ -15,6 +15,13 @@
       "when": 1797934366006,
       "tag": "0001_saved_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797942586213,
+      "tag": "0002_recent_activity",
+      "breakpoints": true
     }
   ]
 }

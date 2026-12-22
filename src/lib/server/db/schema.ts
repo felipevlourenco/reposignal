@@ -1,10 +1,12 @@
 import { sql } from "drizzle-orm";
+import type { ActivityItem } from "../../../features/repositories/activity-types";
 import {
   bigint,
   boolean,
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -105,4 +107,16 @@ export const savedAccountRateLimits = pgTable("saved_account_rate_limits", {
 }, (table) => [
   primaryKey({ columns: [table.clientKey, table.windowAt] }),
   index("saved_account_rate_limits_window_idx").on(table.windowAt),
+]);
+
+export const activityKind = pgEnum("activity_kind", ["issue", "pull"]);
+
+export const recentActivityCache = pgTable("recent_activity_cache", {
+  repositoryId: bigint("repository_id", { mode: "bigint" }).notNull()
+    .references(() => repositories.id, { onDelete: "cascade" }),
+  kind: activityKind("kind").notNull(),
+  items: jsonb("items").$type<ActivityItem[]>().notNull(),
+  observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.repositoryId, table.kind] }),
 ]);

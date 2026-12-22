@@ -9,10 +9,11 @@ import {
   removeAccountForBrowser,
   saveAccountForBrowser,
 } from "../../src/features/accounts/saved-accounts";
+import { getRecentActivity } from "../../src/features/repositories/recent-activity";
 import { getPublicCatalog } from "../../src/features/accounts/catalog";
 import * as dbClient from "../../src/lib/server/db/client";
 import { createDatabase } from "../../src/lib/server/db/client";
-import { browserSessions, githubAccounts, repositories, sourceStates, workspaces } from "../../src/lib/server/db/schema";
+import { browserSessions, githubAccounts, recentActivityCache, repositories, sourceStates, workspaces } from "../../src/lib/server/db/schema";
 import { readDatabaseUrl } from "../../src/lib/server/env";
 import { upstream } from "./setup";
 
@@ -184,6 +185,55 @@ it("keeps browser saves private and removes enrollment after the final save is r
   } finally {
     getDatabase.mockRestore();
     for (const id of ids) await database.db.delete(workspaces).where(eq(workspaces.id, id));
+    await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
+  }
+});
+
+it("retains the last successful issue sync when only the Issues endpoint fails", async () => {
+  const accountId = 801n;
+  const repo = {
+    id: 802n,
+    owner: "activity-cache-fixture",
+    name: "activity",
+    description: null,
+    issuesEnabled: true,
+    url: "https://github.com/activity-cache-fixture/activity",
+  };
+  const lastSuccess = new Date(Date.now() - 16 * 60_000);
+  const oldIssue = {
+    number: 5, title: "Cached issue", state: "open",
+    updatedAt: lastSuccess.toISOString(), url: `${repo.url}/issues/5`,
+  } as const;
+
+  const getDatabase = vi.spyOn(dbClient, "getDatabase").mockReturnValue(database.db);
+  try {
+    await database.db.insert(githubAccounts).values({ id: accountId, login: repo.owner, kind: "user" });
+    await database.db.insert(repositories).values({
+      id: repo.id, accountId, name: repo.name, htmlUrl: repo.url,
+      isFork: false, isArchived: false, publicAvailable: true,
+      latestStars: 0n, latestForks: 0n, observedAt: lastSuccess,
+    });
+    await database.db.insert(recentActivityCache).values({
+      repositoryId: repo.id, kind: "issue", items: [oldIssue], observedAt: lastSuccess,
+    });
+    upstream.use(
+      http.get("https://api.github.com/repos/activity-cache-fixture/activity/issues", () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })),
+      http.get("https://api.github.com/repos/activity-cache-fixture/activity/pulls", () =>
+        HttpResponse.json([{ number: 7, title: "A live PR", state: "open", updated_at: lastSuccess.toISOString() }])),
+    );
+
+    const [issues, pulls] = await Promise.all([
+      getRecentActivity(repo, "issue"),
+      getRecentActivity(repo, "pull"),
+    ]);
+    expect(issues).toEqual({ kind: "ready", items: [oldIssue], observedAt: lastSuccess, stale: true });
+    expect(pulls).toMatchObject({ kind: "ready", items: [{ number: 7 }], stale: false });
+    expect(await database.db.select().from(recentActivityCache)
+      .where(eq(recentActivityCache.repositoryId, repo.id))).toHaveLength(2);
+  } finally {
+    getDatabase.mockRestore();
+    await database.db.delete(repositories).where(eq(repositories.id, repo.id));
     await database.db.delete(githubAccounts).where(eq(githubAccounts.id, accountId));
   }
 });

@@ -1,12 +1,10 @@
 import "server-only";
 
-import { Octokit } from "@octokit/rest";
 import { z } from "zod";
 import { parseGitHubLogin } from "../../../features/accounts/login";
 import type { githubAccounts, repositories } from "../db/schema";
 
-const github = new Octokit();
-const headers = { "x-github-api-version": "2022-11-28" };
+import { github, githubHeaders, githubStatus } from "./client";
 
 const accountPayload = z.object({
   id: z.number().int().positive(),
@@ -36,16 +34,12 @@ export type PublicCatalog = {
   observedAt: Date;
 };
 
-export function githubStatus(error: unknown) {
-  return error instanceof Error && "status" in error ? error.status : undefined;
-}
-
 export async function fetchPublicCatalog(login: string): Promise<PublicCatalog | null> {
   const observedAt = new Date();
   const request = { signal: AbortSignal.timeout(12_000) };
   const response = await github.request("GET /users/{username}", {
     username: login,
-    headers,
+    headers: githubHeaders,
     request,
   }).catch((error: unknown) => {
     if (githubStatus(error) === 404) return null;
@@ -62,7 +56,7 @@ export async function fetchPublicCatalog(login: string): Promise<PublicCatalog |
     avatarUrl: profile.avatar_url ?? null,
     profileUrl: `https://github.com/${profile.login}`,
   };
-  const options = { per_page: 100, headers, request } as const;
+  const options = { per_page: 100, headers: githubHeaders, request } as const;
   const pages = account.kind === "org"
     ? github.paginate.iterator("GET /orgs/{org}/repos", {
         ...options,

@@ -3,7 +3,8 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { getDatabase } from "../../lib/server/db/client";
 import { githubAccounts, repositories, sourceStates } from "../../lib/server/db/schema";
-import { fetchPublicCatalog, githubStatus, type PublicCatalog } from "../../lib/server/github/public";
+import { githubStatus } from "../../lib/server/github/client";
+import { fetchPublicCatalog, type PublicCatalog } from "../../lib/server/github/public";
 
 const cacheTtlMs = 5 * 60_000;
 const staleLimitMs = 24 * 60 * 60_000;
